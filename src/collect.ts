@@ -1,0 +1,89 @@
+import { limitLength, oneLine } from './clean';
+import { resolveZone } from './days';
+import { dedupe } from './dedupe';
+import { BUILTIN_RULES, RedactionRule, parseCustomRules, redact } from './redact';
+import { FileCache, NO_CACHE } from './sources/cache';
+import { readChatgpt } from './sources/chatgpt';
+import { readClaude } from './sources/claude';
+import { readCodex } from './sources/codex';
+import { expandHome } from './sources/fsutil';
+import { DayDraft, Entry, ParseContext, SOURCE_IDS, SourceId, SourceReport, Utterance } from './types';
+
+/** The part of the settings that collecting depends on. */
+export interface CollectSettings {
+	claude: { enabled: boolean; path: string };
+	codex: { enabled: boolean; path: string };
+	chatgpt: { enabled: boolean; path: string; account: string };
+	timeZone: string;
+	dayStartHour: number;
+	skipPrefixes: string[];
+	excludeTitles: string[];
+	maxPerDay: number;
+	maxChars: number;
+	redact: boolean;
+	customRedactions: string[];
+}
+
+export function activeRules(settings: Pick<CollectSettings, 'redact' | 'customRedactions'>): RedactionRule[] {
+	if (!settings.redact) return [];
+	return [...BUILTIN_RULES, ...parseCustomRules(settings.customRedactions).rules];
+}
+
+/** Redacts first, so a secret cut in half by the length limit cannot slip through, then clips the marks to the kept part. */
+export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number): Entry {
+	const full = redact(oneLine(u.text), rules);
+	let kept = full.text.length;
+	if (maxChars > 0 && Array.from(full.text).length > maxChars) {
+		kept = limitLength(full.text, maxChars).length - 1;
+		for (const [start, end] of full.marks) if (start < kept && kept < end) kept = end;
+	}
+	const shown = kept < full.text.length ? `${full.text.slice(0, kept)}…` : full.text;
+	const marks = full.marks.filter(([start]) => start < kept).map(([start, end]): [number, number] => [start, Math.min(end, kept)]);
+	const context = redact(u.context, rules);
+	return { ...u, shown, marks, contextShown: context.text, redactions: full.count + context.count };
+}
+
+function excluded(u: Utterance, prefixes: string[]): boolean {
+	const title = u.sessionTitle.toLowerCase();
+	return prefixes.some(p => p && title.startsWith(p.toLowerCase()));
+}
+
+/** Turns utterances and per-source reports into one draft per requested day. */
+export function buildDrafts(days: string[], utterances: Utterance[], reports: SourceReport[], settings: CollectSettings): DayDraft[] {
+	const rules = activeRules(settings);
+	const kept = dedupe(utterances.filter(u => !excluded(u, settings.excludeTitles)));
+	return days.map(day => {
+		const ofDay = kept.filter(u => u.day === day);
+		const limit = settings.maxPerDay > 0 ? settings.maxPerDay : ofDay.length;
+		const shown = ofDay.slice(0, limit);
+		const dayReports = reports.map(r => {
+			const entries = ofDay.filter(u => u.source === r.source).length;
+			const status = r.status === 'ok' && !entries ? 'empty' : r.status;
+			return { ...r, entries, status, detail: status === 'empty' && r.status === 'ok' ? 'nothing for this day' : r.detail };
+		});
+		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars)), reports: dayReports, omitted: ofDay.length - shown.length };
+	});
+}
+
+export async function collectDays(days: string[], settings: CollectSettings, cache: FileCache = NO_CACHE): Promise<DayDraft[]> {
+	const ctx: ParseContext = { days: new Set(days), zone: resolveZone(settings.timeZone), dayStartHour: settings.dayStartHour, skipPrefixes: settings.skipPrefixes };
+	const utterances: Utterance[] = [];
+	const reports: SourceReport[] = [];
+	for (const source of SOURCE_IDS) {
+		if (!settings[source].enabled) continue;
+		const result = await readSource(source, settings, ctx, cache);
+		utterances.push(...result.utterances);
+		reports.push(result.report);
+	}
+	return buildDrafts(days, utterances, reports, settings);
+}
+
+async function readSource(source: SourceId, settings: CollectSettings, ctx: ParseContext, cache: FileCache): Promise<{ utterances: Utterance[]; report: SourceReport }> {
+	try {
+		if (source === 'claude') return await readClaude(expandHome(settings.claude.path), ctx, cache);
+		if (source === 'codex') return readCodex(expandHome(settings.codex.path), ctx, cache);
+		return readChatgpt(expandHome(settings.chatgpt.path), settings.chatgpt.account, ctx);
+	} catch (error) {
+		return { utterances: [], report: { source, status: 'error', files: 0, entries: 0, detail: error instanceof Error ? error.message : String(error) } };
+	}
+}
