@@ -1,5 +1,5 @@
 import { Modal, Notice, Setting, setIcon } from 'obsidian';
-import { reportReason, showContext } from './render';
+import { conversationKey, groupByConversation, reportReason, showContext } from './render';
 import { DayDraft, Entry, SOURCE_LABEL } from './types';
 
 export interface PreviewOptions {
@@ -63,10 +63,11 @@ export class PreviewModal extends Modal {
 			return;
 		}
 		const list = section.createDiv({ cls: 'said-today-list' });
-		draft.entries.forEach((entry, index) => this.renderEntry(list, draft, entry, index));
+		const titles = new Map(groupByConversation(draft.entries).map(c => [conversationKey(c), c.title]));
+		draft.entries.forEach((entry, index) => this.renderEntry(list, draft, entry, index, titles.get(conversationKey(entry)) ?? ''));
 	}
 
-	private renderEntry(list: HTMLElement, draft: DayDraft, entry: Entry, index: number): void {
+	private renderEntry(list: HTMLElement, draft: DayDraft, entry: Entry, index: number, title: string): void {
 		if (this.opts.includeContext && showContext(draft.entries, index)) {
 			const said = list.createDiv({ cls: 'said-today-context' });
 			said.createSpan({ cls: 'said-today-context-label', text: `${SOURCE_LABEL[entry.source]} said` });
@@ -78,7 +79,7 @@ export class PreviewModal extends Modal {
 		meta.createSpan({ cls: 'said-today-meta-time', text: entry.time });
 		if (entry.nextDay) meta.createSpan({ cls: 'said-today-meta-next-day', text: 'next day' });
 		meta.createSpan({ text: SOURCE_LABEL[entry.source] });
-		if (entry.sessionTitle) meta.createSpan({ cls: 'said-today-meta-title', text: entry.sessionTitle });
+		if (title) meta.createSpan({ cls: 'said-today-meta-title', text: title });
 		const text = body.createDiv({ cls: 'said-today-text' });
 		text.appendText('「');
 		let cursor = 0;

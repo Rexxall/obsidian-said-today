@@ -19,7 +19,7 @@ test('a user-opened Codex thread: request text only, wrapper stripped, context k
 		['11:01', 'Write a watering schedule', ''],
 		['11:02', 'Make it twice a week', 'Here is a weekly schedule: Monday and Thursday.'],
 	]);
-	assert.equal(parsed.utterances[0].sessionTitle, 'garden');
+	assert.equal(parsed.utterances[0].sessionTitle, '');
 	assert.equal(parsed.utterances[0].sessionId, 'sess-0001');
 	assert.deepEqual(Array.from(parsed.daysInFile).sort(), ['2026-03-10', '2026-03-11']);
 });

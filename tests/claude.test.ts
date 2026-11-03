@@ -22,9 +22,10 @@ test('a Claude Code session: typed lines, queued words, title and context', asyn
 	assert.deepEqual(Array.from(parsed.daysInFile).sort(), ['2026-03-10', '2026-03-11']);
 });
 
-test('the project folder names the session when there is no title', async () => {
+test('a session without a title stays untitled; the project folder never names it', async () => {
 	const parsed = await parseClaudeLines(readLines(path.join(fixtures, 'claude/untitled.jsonl')), { sessionId: 'u', projectLabel: 'Projects-garden' }, ctx(['2026-03-10']));
-	assert.equal(parsed.utterances[0].sessionTitle, 'Projects-garden');
+	assert.equal(parsed.utterances[0].sessionTitle, '');
+	assert.equal(parsed.utterances[0].text, 'Remind me which bulbs go in before the first frost');
 	assert.equal(projectLabel('-Users-someone-Projects-garden', '/Users/someone'), 'Projects-garden');
 	assert.equal(projectLabel('-Users-someone', '/Users/someone'), '~');
 	assert.equal(projectLabel('-tmp-scratch-workspaces-x', '/Users/someone'), 'Scratch');

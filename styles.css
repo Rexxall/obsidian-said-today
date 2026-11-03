@@ -145,3 +145,42 @@
 	border-top: none;
 	padding-bottom: 0;
 }
+
+/* The callouts written into daily notes carry "said-today" and the app as callout metadata.
+   They are plain Obsidian callouts without this file; these rules only refine them. */
+
+.callout[data-callout-metadata~="said-today"] {
+	--callout-color: var(--callout-quote);
+	padding: var(--size-4-3) var(--size-4-4) var(--size-4-3) var(--size-4-5);
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="claude"] {
+	--callout-icon: lucide-sparkles;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="codex"] {
+	--callout-icon: lucide-terminal;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="chatgpt"] {
+	--callout-icon: lucide-message-circle;
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-title-inner {
+	color: var(--text-normal);
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-title-inner em {
+	font-style: normal;
+	font-weight: var(--font-normal);
+	color: var(--text-muted);
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-content > ul {
+	margin: var(--size-4-2) 0 0;
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em {
+	color: var(--text-muted);
+	font-size: var(--font-smaller);
+}

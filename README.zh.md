@@ -45,24 +45,26 @@
 
 ## 写成什么样
 
-每段对话一个可折叠的引用 callout，标题是对话名、应用和时间段；里面每行只有时间和你的原话。开着“带 AI 刚说的那句”时，那句用斜体放在你回答它的那句上面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。只用普通 Markdown 和 Obsidian 自带的 callout，不靠自定义 CSS，换个编辑器、在手机上看都一样。
+每段对话一个可折叠的 callout，标题先是对话名，再是应用和时间段；里面一句话一条，只有时间和你的原话。开着“带 AI 刚说的那句”时，那句用斜体缩进在它回答的那句下面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。没起名的对话用你在里面说的第一句话的开头几个词。
+
+只用普通 Markdown 和 Obsidian 自带的 callout，换个编辑器、在手机上看都一样。callout 上带着 `said-today` 和应用名两个元数据，Obsidian 本身不理会；装着插件时，插件的样式表靠它给标题上色、收紧间距、按应用换图标。
 
 ```markdown
 ## Said today
 
 *2 apps · 2 conversations · 5 messages*
 
-> [!quote]+ Garden plan · Claude Code · 10:00 – 01:30 (next day)
+> [!abstract|said-today claude]+ Garden plan · *Claude Code · 10:00 – 01:30 (next day)*
 > - **10:00** Help me plan the tomato beds
-> - *Claude Code: Sure. Two beds should do. Which varieties?*
->   **10:02** Cherry and Roma, my key is [key removed]
+>     - *Claude Code: Sure. Two beds should do. Which varieties?*
+> - **10:02** Cherry and Roma, my key is [key removed]
 > - **10:05** also add basil
 > - **01:30** (next day) what is this plant? [image]
 
-> [!quote]+ Bread starter · ChatGPT · 10:00 – 10:01
+> [!abstract|said-today chatgpt]+ Bread starter · *ChatGPT · 10:00 – 10:01*
 > - **10:00** How do I keep a sourdough starter alive?
-> - *ChatGPT: Feed it daily with equal flour and water.*
->   **10:01** Can I keep it in the fridge?
+>     - *ChatGPT: Feed it daily with equal flour and water.*
+> - **10:01** Can I keep it in the fridge?
 ```
 
 更想要一条按时间平铺的清单？把 **Layout** 切到 *Timeline*，每行会写上应用和对话名。对话可以默认折叠，总览行可以关，原话外面的引号跟界面语言走（中文、日文、韩文用「 」，其他不加），也可以固定选一种。

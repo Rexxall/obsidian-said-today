@@ -34,7 +34,7 @@ writeFileSync(path.join(claudeDir, 'session.jsonl'), [
 	'not json at all\n',
 ].join(''));
 writeFileSync(path.join(claudeDir, 'untitled.jsonl'), [
-	user('2026-03-10T12:00:00', 'A session with no title'),
+	user('2026-03-10T12:00:00', 'Remind me which bulbs go in before the first frost'),
 ].join(''));
 
 // Codex

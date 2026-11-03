@@ -24,7 +24,7 @@ test('two days from the fixtures, with redaction, cross-day entries and per-day 
 		'10:01 Can I keep it in the fridge?',
 		'10:02 Cherry and Roma, my key is [key removed]',
 		'10:05 also add basil',
-		'12:00 A session with no title',
+		'12:00 Remind me which bulbs go in before the first frost',
 		'01:30 what is this plant? [image]',
 	]);
 	assert.deepEqual(d10.entries.map(e => e.nextDay), [false, false, false, false, false, false, true]);

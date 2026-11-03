@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { END_MARK, RenderOptions, START_MARK, applyBlock, conversationTitle, groupByConversation, overviewLine, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, conversationTitle, fallbackTitle, groupByConversation, overviewLine, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
 import { DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
@@ -40,7 +40,7 @@ test('grouped: one quote callout per conversation, in the order first spoken to,
 		entry({ time: '10:01', source: 'chatgpt', sessionId: 'c', sessionTitle: 'Bread starter', shown: 'Can I keep it in the fridge?', contextShown: 'Feed it daily.' }),
 		entry({ time: '10:02', shown: 'Cherry and Roma', contextShown: 'Sure. Two beds should do.' }),
 		entry({ time: '10:05', shown: 'also add basil', contextShown: 'Sure. Two beds should do.' }),
-		entry({ time: '12:00', sessionId: 'u', sessionTitle: '', shown: 'A session with no title' }),
+		entry({ time: '12:00', sessionId: 'u', sessionTitle: '', shown: 'Remind me which bulbs go in before the first frost' }),
 		entry({ time: '01:30', shown: 'what is this plant? [image]', nextDay: true, contextShown: 'Sure. Two beds should do.' }),
 	];
 	const block = renderBlock(draft({ entries, reports: [{ source: 'claude', status: 'ok', files: 1, entries: 5 }, { source: 'codex', status: 'empty', files: 2, entries: 0, detail: 'nothing for this day' }] }), grouped({ ownHeading: '## Said today' }));
@@ -50,29 +50,52 @@ test('grouped: one quote callout per conversation, in the order first spoken to,
 		'',
 		'*2 apps · 3 conversations · 7 messages*',
 		'',
-		'> [!quote]+ Garden plan · Claude Code · 10:00 – 01:30 (next day)',
+		'> [!abstract|said-today claude]+ Garden plan · *Claude Code · 10:00 – 01:30 (next day)*',
 		'> - **10:00** Help me plan the tomato beds',
-		'> - *Claude Code: Sure. Two beds should do.*',
-		'>   **10:02** Cherry and Roma',
+		'>     - *Claude Code: Sure. Two beds should do.*',
+		'> - **10:02** Cherry and Roma',
 		'> - **10:05** also add basil',
 		'> - **01:30** (next day) what is this plant? [image]',
 		'',
-		'> [!quote]+ Bread starter · ChatGPT · 10:00 – 10:01',
+		'> [!abstract|said-today chatgpt]+ Bread starter · *ChatGPT · 10:00 – 10:01*',
 		'> - **10:00** How do I keep a starter alive?',
-		'> - *ChatGPT: Feed it daily.*',
-		'>   **10:01** Can I keep it in the fridge?',
+		'>     - *ChatGPT: Feed it daily.*',
+		'> - **10:01** Can I keep it in the fridge?',
 		'',
-		'> [!quote]+ Untitled · Claude Code · 12:00',
-		'> - **12:00** A session with no title',
+		'> [!abstract|said-today claude]+ Remind me which bulbs go in… · *Claude Code · 12:00*',
+		'> - **12:00** Remind me which bulbs go in before the first frost',
 		'',
 		'*Not read: Codex (nothing for this day).*',
 		END_MARK,
 	].join('\n'));
 	const folded = renderBlock(draft({ entries: entries.slice(0, 1) }), grouped({ folded: true, overview: false, quotes: ['“', '”'], includeContext: false }));
-	assert.equal(folded, `${START_MARK}\n> [!quote]- Garden plan · Claude Code · 10:00\n> - **10:00** “Help me plan the tomato beds”\n${END_MARK}`);
+	assert.equal(folded, `${START_MARK}\n> [!abstract|said-today claude]- Garden plan · *Claude Code · 10:00*\n> - **10:00** “Help me plan the tomato beds”\n${END_MARK}`);
 	assert.equal(overviewLine(entries.slice(0, 1)), '*1 app · 1 conversation · 1 message*');
 	assert.deepEqual(groupByConversation(entries).map(c => c.entries.length), [4, 2, 1]);
-	assert.equal(conversationTitle({ source: 'codex', sessionId: 'x', title: 'garden', entries: [entry({ time: '11:00', source: 'codex' }), entry({ time: '11:00', source: 'codex' })] }), 'garden · Codex · 11:00');
+	assert.equal(conversationTitle({ source: 'codex', sessionId: 'x', title: 'garden', entries: [entry({ time: '11:00', source: 'codex' }), entry({ time: '11:00', source: 'codex' })] }), 'garden · *Codex · 11:00*');
+});
+
+test('the assistant line before the first message of a conversation stays a top-level item', () => {
+	const entries = [entry({ time: '09:00', shown: 'carrying on from last night', contextShown: 'Good night, then.' }), entry({ time: '09:01', shown: 'yes' })];
+	const block = renderBlock(draft({ entries }), grouped({ overview: false }));
+	assert.deepEqual(block.split('\n').slice(1, -1), [
+		'> [!abstract|said-today claude]+ Garden plan · *Claude Code · 09:00 – 09:01*',
+		'> - *Claude Code: Good night, then.*',
+		'> - **09:00** carrying on from last night',
+		'> - **09:01** yes',
+	]);
+});
+
+test('untitled conversations are named by their first words, in both layouts', () => {
+	assert.equal(fallbackTitle('Remind me which bulbs go in before the first frost'), 'Remind me which bulbs go in…');
+	assert.equal(fallbackTitle('Short one.'), 'Short one');
+	assert.equal(fallbackTitle('Write a watering schedule'), 'Write a watering schedule');
+	assert.equal(fallbackTitle('Supercalifragilisticexpialidocious-and-then-some-more-letters'), 'Supercalifragilisticexpi…');
+	assert.equal(fallbackTitle('[image]'), 'Untitled conversation');
+	assert.equal(fallbackTitle('这是一个没有空格的很长很长的中文句子用来测试截断是否正确'), '这是一个没有空格的很长很长的中文句子用来测试截断…');
+	const e = entry({ sessionTitle: '', shown: 'Where do I plant the garlic this year, by the fence?' });
+	const line = renderBlock(draft({ entries: [e] }), timeline()).split('\n')[1];
+	assert.equal(line, '- **10:00** · Claude Code · Where do I plant the garlic… — 「Where do I plant the garlic this year, by the fence?」');
 });
 
 test('quotation marks follow the interface language when set to auto', () => {

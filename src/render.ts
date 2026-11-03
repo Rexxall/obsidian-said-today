@@ -64,7 +64,7 @@ const said = (e: Entry, q: [string, string]) => `${q[0]}${e.shown}${q[1]}`;
 /** `3 apps · 5 conversations · 11 messages`, in italics. */
 export function overviewLine(entries: Entry[]): string {
 	const apps = new Set(entries.map(e => e.source)).size;
-	const conversations = new Set(entries.map(e => `${e.source}\n${e.sessionId}`)).size;
+	const conversations = new Set(entries.map(conversationKey)).size;
 	return `*${plural(apps, 'app')} · ${plural(conversations, 'conversation')} · ${plural(entries.length, 'message')}*`;
 }
 
@@ -75,37 +75,59 @@ export interface Conversation {
 	entries: Entry[];
 }
 
+export const conversationKey = (e: Pick<Entry, 'source' | 'sessionId'>) => `${e.source}\n${e.sessionId}`;
+
+/** The first few words of what you said, for a conversation that was never named. */
+export function fallbackTitle(text: string): string {
+	const clean = tidy(text.replace(/\[image\]/g, '')).replace(/[.,;:，、。；：]+$/, '');
+	if (!clean) return 'Untitled conversation';
+	const words = clean.split(' ');
+	if (words.length > 6) return `${words.slice(0, 6).join(' ')}…`;
+	const chars = Array.from(clean);
+	const limit = words.length === 1 ? 24 : 48;
+	return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : clean;
+}
+
 /** Entries of one day by conversation, in the order the conversations were first spoken to. */
 export function groupByConversation(entries: Entry[]): Conversation[] {
 	const groups = new Map<string, Conversation>();
 	for (const e of entries) {
-		const key = `${e.source}\n${e.sessionId}`;
+		const key = conversationKey(e);
 		const group = groups.get(key);
 		if (group) group.entries.push(e);
-		else groups.set(key, { source: e.source, sessionId: e.sessionId, title: tidy(e.sessionTitle) || 'Untitled', entries: [e] });
+		else groups.set(key, { source: e.source, sessionId: e.sessionId, title: tidy(e.sessionTitle) || fallbackTitle(e.shown), entries: [e] });
 	}
 	return Array.from(groups.values());
 }
 
-/** `Garden plan · Claude Code · 10:00 – 10:05`; the span ends with "(next day)" when it crosses midnight. */
-export function conversationTitle(c: Conversation): string {
-	const first = c.entries[0];
-	const last = c.entries[c.entries.length - 1];
+/** `10:00 – 10:05`; ends with "(next day)" when the conversation crosses midnight. */
+export function timeSpan(entries: Entry[]): string {
+	const first = entries[0];
+	const last = entries[entries.length - 1];
 	let span = first.time;
-	if (c.entries.length > 1 && last.time !== first.time) span += ` – ${last.time}`;
+	if (entries.length > 1 && last.time !== first.time) span += ` – ${last.time}`;
 	if (last.nextDay) span += ' (next day)';
-	return `${c.title} · ${SOURCE_LABEL[c.source]} · ${span}`;
+	return span;
 }
 
-/** One foldable quote callout; the assistant's line, when shown, sits above the words that answered it, in the same item. */
+/** `Garden plan · *Claude Code · 10:00 – 10:05*`: the name first, the app and the span in italics after it. */
+export function conversationTitle(c: Conversation): string {
+	return `${c.title} · *${SOURCE_LABEL[c.source]} · ${timeSpan(c.entries)}*`;
+}
+
+/**
+ * One foldable callout per conversation. Every item is something you said; the assistant's line, when kept,
+ * is nested under the message it answered, so it reads as the reply in between. The callout carries
+ * `said-today` and the source as callout metadata, which Obsidian ignores without the plugin's stylesheet.
+ */
 export function conversationLines(c: Conversation, opts: RenderOptions): string[] {
-	const lines = [`> [!quote]${opts.folded ? '-' : '+'} ${conversationTitle(c)}`];
+	const app = SOURCE_LABEL[c.source];
+	const lines = [`> [!abstract|said-today ${c.source}]${opts.folded ? '-' : '+'} ${conversationTitle(c)}`];
+	const context = (i: number) => opts.includeContext && showContext(c.entries, i);
+	if (context(0)) lines.push(`> - *${app}: ${tidy(c.entries[0].contextShown)}*`);
 	c.entries.forEach((e, i) => {
-		if (opts.includeContext && showContext(c.entries, i)) {
-			lines.push(`> - *${SOURCE_LABEL[e.source]}: ${tidy(e.contextShown)}*`, `>   ${when(e)} ${said(e, opts.quotes)}`);
-		} else {
-			lines.push(`> - ${when(e)} ${said(e, opts.quotes)}`);
-		}
+		lines.push(`> - ${when(e)} ${said(e, opts.quotes)}`);
+		if (i + 1 < c.entries.length && context(i + 1)) lines.push(`>     - *${app}: ${tidy(c.entries[i + 1].contextShown)}*`);
 	});
 	return lines;
 }
@@ -115,8 +137,8 @@ export function contextLine(e: Entry): string {
 	return `- *${SOURCE_LABEL[e.source]} said: ${tidy(e.contextShown)}*`;
 }
 
-export function entryLine(e: Entry, quotes: [string, string] = ['', '']): string {
-	return `- ${when(e)} · ${SOURCE_LABEL[e.source]} · ${tidy(e.sessionTitle) || '—'} — ${said(e, quotes)}`;
+export function entryLine(e: Entry, quotes: [string, string] = ['', ''], title = tidy(e.sessionTitle) || fallbackTitle(e.shown)): string {
+	return `- ${when(e)} · ${SOURCE_LABEL[e.source]} · ${title} — ${said(e, quotes)}`;
 }
 
 /** The whole block between the markers, markers included. */
@@ -131,9 +153,10 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 			lines.push(...conversationLines(c, opts));
 		});
 	} else {
+		const titles = new Map(groupByConversation(draft.entries).map(c => [conversationKey(c), c.title]));
 		draft.entries.forEach((e, i) => {
 			if (opts.includeContext && showContext(draft.entries, i)) lines.push(contextLine(e));
-			lines.push(entryLine(e, opts.quotes));
+			lines.push(entryLine(e, opts.quotes, titles.get(conversationKey(e))));
 		});
 	}
 	if (draft.omitted > 0) lines.push('', `*…and ${draft.omitted} more not shown (limit ${opts.maxPerDay} a day).*`);

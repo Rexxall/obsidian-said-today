@@ -101,7 +101,7 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 		if (toolResult) continue;
 		push(rec.timestamp, text, hasImage);
 	}
-	for (const u of out) u.sessionTitle = title || info.projectLabel;
+	for (const u of out) u.sessionTitle = title;
 	return { utterances: out, daysInFile };
 }
 

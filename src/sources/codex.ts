@@ -60,12 +60,11 @@ export function parseCodexText(text: string, fileLabel: string, ctx: ParseContex
 	const utterances: Utterance[] = [];
 	const daysInFile = new Set<string>();
 	let sessionId = fileLabel;
-	let title = 'Codex';
+	let title = '';
 	const firstLine = lines.find(l => l.trim());
 	const meta = firstLine ? codexMeta(firstLine) : null;
 	if (!meta || !meta.accepted) return { accepted: false, utterances, daysInFile };
 	if (meta.id) sessionId = meta.id;
-	if (meta.title) title = meta.title;
 	let lastAssistant = '';
 	for (const line of lines) {
 		if (!ROLE_MARKERS.some(m => line.includes(m))) continue;

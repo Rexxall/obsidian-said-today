@@ -45,24 +45,26 @@ Until it is listed in the community directory: download `main.js`, `manifest.jso
 
 ## What it writes
 
-One foldable quote callout per conversation, titled with its name, the app and the time span; inside, only the time and your words. When the assistant's last sentence is kept, it sits in italics above the words that answered it, once, even when several messages answered the same reply. Messages typed after midnight say so. Plain Markdown and Obsidian's built-in callouts, no custom CSS, so the note reads the same in any editor and on the phone.
+One foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested in italics under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it.
+
+Plain Markdown and Obsidian's built-in callouts, so the note reads the same in any editor and on the phone. The callouts carry `said-today` and the app as callout metadata, which Obsidian ignores on its own; while the plugin is installed, its stylesheet uses it to colour the title, tighten the spacing and give each app its own icon.
 
 ```markdown
 ## Said today
 
 *2 apps · 2 conversations · 5 messages*
 
-> [!quote]+ Garden plan · Claude Code · 10:00 – 01:30 (next day)
+> [!abstract|said-today claude]+ Garden plan · *Claude Code · 10:00 – 01:30 (next day)*
 > - **10:00** Help me plan the tomato beds
-> - *Claude Code: Sure. Two beds should do. Which varieties?*
->   **10:02** Cherry and Roma, my key is [key removed]
+>     - *Claude Code: Sure. Two beds should do. Which varieties?*
+> - **10:02** Cherry and Roma, my key is [key removed]
 > - **10:05** also add basil
 > - **01:30** (next day) what is this plant? [image]
 
-> [!quote]+ Bread starter · ChatGPT · 10:00 – 10:01
+> [!abstract|said-today chatgpt]+ Bread starter · *ChatGPT · 10:00 – 10:01*
 > - **10:00** How do I keep a sourdough starter alive?
-> - *ChatGPT: Feed it daily with equal flour and water.*
->   **10:01** Can I keep it in the fridge?
+>     - *ChatGPT: Feed it daily with equal flour and water.*
+> - **10:01** Can I keep it in the fridge?
 ```
 
 Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line then names its app and conversation. Conversations can start folded, the overview line can be turned off, and the quotation marks around your words follow the interface language (「 」 for Chinese, Japanese and Korean, none otherwise) or a fixed choice.
