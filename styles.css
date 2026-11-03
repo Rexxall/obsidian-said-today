@@ -88,11 +88,33 @@
 	overflow-wrap: anywhere;
 }
 
+.said-today-entry + .said-today-context {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
 .said-today-context {
-	margin-top: 2px;
+	padding: var(--size-4-3) 0 0;
 	color: var(--text-faint);
 	font-size: var(--font-ui-small);
+	font-style: italic;
 	overflow-wrap: anywhere;
+}
+
+.said-today-context-label {
+	font-style: normal;
+	font-weight: var(--font-semibold);
+	margin-right: var(--size-4-1);
+}
+
+.said-today-context-label::after {
+	content: ":";
+}
+
+.said-today-meta-next-day {
+	padding: 0 var(--size-4-1);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	color: var(--text-muted);
 }
 
 .said-today-mark {

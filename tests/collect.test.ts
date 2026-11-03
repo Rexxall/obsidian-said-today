@@ -27,6 +27,8 @@ test('two days from the fixtures, with redaction, cross-day entries and per-day 
 		'12:00 A session with no title',
 		'01:30 what is this plant? [image]',
 	]);
+	assert.deepEqual(d10.entries.map(e => e.nextDay), [false, false, false, false, false, false, true]);
+	assert.ok(d11.entries.every(e => !e.nextDay));
 	const redacted = d10.entries.find(e => e.redactions)!;
 	assert.deepEqual(redacted.marks.map(([s, e]) => redacted.shown.slice(s, e)), ['[key removed]']);
 	assert.deepEqual(d11.entries.map(e => e.shown), ['Where was this taken? [image]', 'Where was this taken? It was in spring.', 'Next day: order seeds']);

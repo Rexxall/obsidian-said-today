@@ -1,5 +1,5 @@
 import { limitLength, oneLine } from './clean';
-import { resolveZone } from './days';
+import { diaryDay, resolveZone } from './days';
 import { dedupe } from './dedupe';
 import { BUILTIN_RULES, RedactionRule, parseCustomRules, redact } from './redact';
 import { FileCache, NO_CACHE } from './sources/cache';
@@ -30,7 +30,7 @@ export function activeRules(settings: Pick<CollectSettings, 'redact' | 'customRe
 }
 
 /** Redacts first, so a secret cut in half by the length limit cannot slip through, then clips the marks to the kept part. */
-export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number): Entry {
+export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number, zone = 'UTC'): Entry {
 	const full = redact(oneLine(u.text), rules);
 	let kept = full.text.length;
 	if (maxChars > 0 && Array.from(full.text).length > maxChars) {
@@ -40,7 +40,7 @@ export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number):
 	const shown = kept < full.text.length ? `${full.text.slice(0, kept)}…` : full.text;
 	const marks = full.marks.filter(([start]) => start < kept).map(([start, end]): [number, number] => [start, Math.min(end, kept)]);
 	const context = redact(u.context, rules);
-	return { ...u, shown, marks, contextShown: context.text, redactions: full.count + context.count };
+	return { ...u, shown, marks, contextShown: context.text, redactions: full.count + context.count, nextDay: diaryDay(u.at, zone, 0) !== u.day };
 }
 
 function excluded(u: Utterance, prefixes: string[]): boolean {
@@ -51,6 +51,7 @@ function excluded(u: Utterance, prefixes: string[]): boolean {
 /** Turns utterances and per-source reports into one draft per requested day. */
 export function buildDrafts(days: string[], utterances: Utterance[], reports: SourceReport[], settings: CollectSettings): DayDraft[] {
 	const rules = activeRules(settings);
+	const zone = resolveZone(settings.timeZone);
 	const kept = dedupe(utterances.filter(u => !excluded(u, settings.excludeTitles)));
 	return days.map(day => {
 		const ofDay = kept.filter(u => u.day === day);
@@ -61,7 +62,7 @@ export function buildDrafts(days: string[], utterances: Utterance[], reports: So
 			const status = r.status === 'ok' && !entries ? 'empty' : r.status;
 			return { ...r, entries, status, detail: status === 'empty' && r.status === 'ok' ? 'nothing for this day' : r.detail };
 		});
-		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars)), reports: dayReports, omitted: ofDay.length - shown.length };
+		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), reports: dayReports, omitted: ofDay.length - shown.length };
 	});
 }
 

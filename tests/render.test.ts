@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { END_MARK, START_MARK, applyBlock, parseHeading, renderBlock } from '../src/render';
+import { END_MARK, START_MARK, applyBlock, parseHeading, renderBlock, showContext } from '../src/render';
 import { DayDraft, Entry } from '../src/types';
 
-const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, ...over });
+const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
 const draft = (over: Partial<DayDraft> = {}): DayDraft => ({ day: '2026-03-10', entries: [], reports: [{ source: 'claude', status: 'ok', files: 1, entries: 1 }], omitted: 0, ...over });
 
 test('the block lists entries, context, the overflow and the sources not read', () => {
@@ -16,8 +16,8 @@ test('the block lists entries, context, the overflow and the sources not read', 
 		START_MARK,
 		'## Said today',
 		'',
+		'- *Claude Code said: Which varieties?*',
 		'- **10:00** · Claude Code · Garden plan — 「Help me plan」',
-		'    - ↳ Which varieties?',
 		'- **11:01** · Codex · garden — 「Write a schedule」',
 		'- *…and 3 more not shown (limit 2 a day).*',
 		'',
@@ -26,6 +26,40 @@ test('the block lists entries, context, the overflow and the sources not read', 
 	].join('\n'));
 	const empty = renderBlock(draft(), { ownHeading: '', includeContext: false, maxPerDay: 0 });
 	assert.ok(empty.includes('*Nothing you said was found for this day.*'));
+});
+
+test('the assistant line comes before the words that answered it, once per run of replies', () => {
+	const entries = [
+		entry({ time: '10:00', shown: 'first', contextShown: 'Two beds should do.' }),
+		entry({ time: '10:01', shown: 'second', contextShown: 'Two beds should do.' }),
+		entry({ time: '10:02', source: 'chatgpt', sessionId: 'c', sessionTitle: 'Bread', shown: 'other chat', contextShown: 'Feed it daily.' }),
+		entry({ time: '10:03', shown: 'third', contextShown: 'Two beds should do.' }),
+		entry({ time: '10:04', shown: 'fourth', contextShown: 'Roma ripens later.' }),
+		entry({ time: '10:05', source: 'codex', sessionId: 'x', sessionTitle: 'Bread', shown: 'same words elsewhere', contextShown: 'Roma ripens later.' }),
+	];
+	assert.deepEqual(entries.map((_, i) => showContext(entries, i)), [true, false, true, false, true, false]);
+	const block = renderBlock(draft({ entries }), { ownHeading: '', includeContext: true, maxPerDay: 0 });
+	assert.deepEqual(block.split('\n').slice(1, -1), [
+		'- *Claude Code said: Two beds should do.*',
+		'- **10:00** · Claude Code · Garden plan — 「first」',
+		'- **10:01** · Claude Code · Garden plan — 「second」',
+		'- *ChatGPT said: Feed it daily.*',
+		'- **10:02** · ChatGPT · Bread — 「other chat」',
+		'- **10:03** · Claude Code · Garden plan — 「third」',
+		'- *Claude Code said: Roma ripens later.*',
+		'- **10:04** · Claude Code · Garden plan — 「fourth」',
+		'- **10:05** · Codex · Bread — 「same words elsewhere」',
+	]);
+	const silent = renderBlock(draft({ entries }), { ownHeading: '', includeContext: false, maxPerDay: 0 });
+	assert.ok(!silent.includes(' said: '));
+});
+
+test('words typed after midnight carry a next-day mark', () => {
+	const block = renderBlock(draft({ entries: [entry({ time: '23:50', shown: 'late' }), entry({ time: '01:30', shown: 'later still', nextDay: true })] }), { ownHeading: '', includeContext: true, maxPerDay: 0 });
+	assert.deepEqual(block.split('\n').slice(1, -1), [
+		'- **23:50** · Claude Code · Garden plan — 「late」',
+		'- **01:30** (next day) · Claude Code · Garden plan — 「later still」',
+	]);
 });
 
 test('between existing markers only that span changes', () => {

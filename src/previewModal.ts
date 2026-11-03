@@ -1,5 +1,5 @@
 import { Modal, Notice, Setting, setIcon } from 'obsidian';
-import { reportReason } from './render';
+import { reportReason, showContext } from './render';
 import { DayDraft, Entry, SOURCE_LABEL } from './types';
 
 export interface PreviewOptions {
@@ -67,10 +67,16 @@ export class PreviewModal extends Modal {
 	}
 
 	private renderEntry(list: HTMLElement, draft: DayDraft, entry: Entry, index: number): void {
+		if (this.opts.includeContext && showContext(draft.entries, index)) {
+			const said = list.createDiv({ cls: 'said-today-context' });
+			said.createSpan({ cls: 'said-today-context-label', text: `${SOURCE_LABEL[entry.source]} said` });
+			said.appendText(entry.contextShown);
+		}
 		const row = list.createDiv({ cls: 'said-today-entry' });
 		const body = row.createDiv({ cls: 'said-today-entry-body' });
 		const meta = body.createDiv({ cls: 'said-today-meta' });
 		meta.createSpan({ cls: 'said-today-meta-time', text: entry.time });
+		if (entry.nextDay) meta.createSpan({ cls: 'said-today-meta-next-day', text: 'next day' });
 		meta.createSpan({ text: SOURCE_LABEL[entry.source] });
 		if (entry.sessionTitle) meta.createSpan({ cls: 'said-today-meta-title', text: entry.sessionTitle });
 		const text = body.createDiv({ cls: 'said-today-text' });
@@ -82,7 +88,6 @@ export class PreviewModal extends Modal {
 			cursor = end;
 		}
 		text.appendText(`${entry.shown.slice(cursor)}」`);
-		if (this.opts.includeContext && entry.contextShown) body.createDiv({ cls: 'said-today-context', text: `↳ ${entry.contextShown}` });
 		const remove = row.createEl('button', { cls: 'clickable-icon said-today-remove', attr: { 'aria-label': 'Leave this one out' } });
 		setIcon(remove, 'x');
 		remove.addEventListener('click', () => {

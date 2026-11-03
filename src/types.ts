@@ -41,6 +41,8 @@ export interface Entry extends Utterance {
 	marks: Array<[number, number]>;
 	contextShown: string;
 	redactions: number;
+	/** True when the calendar date differs from the diary day: typed after midnight, before the day-start hour. */
+	nextDay: boolean;
 }
 
 export interface DayDraft {

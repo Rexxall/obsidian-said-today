@@ -22,10 +22,26 @@ export function reportReason(r: SourceReport): string {
 	}
 }
 
-export function entryLine(e: Entry, includeContext: boolean): string[] {
-	const lines = [`- **${e.time}** · ${SOURCE_LABEL[e.source]} · ${tidy(e.sessionTitle) || '—'} — 「${e.shown}」`];
-	if (includeContext && e.contextShown) lines.push(`    - ↳ ${e.contextShown}`);
-	return lines;
+/**
+ * Whether the assistant's line before entry `index` is worth showing: not when the entry just above
+ * carries the same one, and not when an earlier entry of the same session already showed it
+ * (the assistant said nothing new in between).
+ */
+export function showContext(entries: Entry[], index: number): boolean {
+	const e = entries[index];
+	if (!e.contextShown) return false;
+	if (index > 0 && entries[index - 1].contextShown === e.contextShown) return false;
+	return !entries.slice(0, index).some(p => p.sessionId === e.sessionId && p.source === e.source && p.contextShown === e.contextShown);
+}
+
+/** The assistant's line, placed above the words that answered it so it reads as what came before. */
+export function contextLine(e: Entry): string {
+	return `- *${SOURCE_LABEL[e.source]} said: ${tidy(e.contextShown)}*`;
+}
+
+export function entryLine(e: Entry): string {
+	const when = e.nextDay ? `**${e.time}** (next day)` : `**${e.time}**`;
+	return `- ${when} · ${SOURCE_LABEL[e.source]} · ${tidy(e.sessionTitle) || '—'} — 「${e.shown}」`;
 }
 
 /** The whole block between the markers, markers included. */
@@ -33,7 +49,10 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	const lines: string[] = [START_MARK];
 	if (opts.ownHeading) lines.push(opts.ownHeading, '');
 	if (!draft.entries.length) lines.push('*Nothing you said was found for this day.*');
-	for (const e of draft.entries) lines.push(...entryLine(e, opts.includeContext));
+	draft.entries.forEach((e, i) => {
+		if (opts.includeContext && showContext(draft.entries, i)) lines.push(contextLine(e));
+		lines.push(entryLine(e));
+	});
 	if (draft.omitted > 0) lines.push(`- *…and ${draft.omitted} more not shown (limit ${opts.maxPerDay} a day).*`);
 	const missing = draft.reports.filter(r => r.status !== 'ok' && r.status !== 'off').map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`);
 	if (missing.length) lines.push('', `*Not read: ${missing.join('; ')}.*`);
