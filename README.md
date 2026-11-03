@@ -1,0 +1,91 @@
+<div align="center">
+
+# Said Today
+
+**What you said to Claude Code, Codex and ChatGPT today, written into tonight's daily note. Only your own words, on this computer, no API key.**
+
+[中文说明 →](README.zh.md)
+
+<img src="docs/screenshots/daily-note.png" width="900" alt="A daily note with a Said today section: each line has the time, the tool, the session title and the words typed, in quotation brackets">
+
+</div>
+
+## How it differs
+
+| | Said Today | Session archivers (Claude Sessions, Codex Session Archive, Claude Code Sync…) | Chat importers (Nexus AI Chat Importer…) |
+|---|---|---|---|
+| Unit | **One day**, inside the daily note you already keep | One note per session or conversation | One note per conversation |
+| What is kept | **Only what you typed**, verbatim, with the time and the reply it answered | Whole transcripts, tool calls included | Whole transcripts |
+| Sources | **Claude Code, Codex and ChatGPT exports together** | One tool each | Web exports only |
+| Compressed Codex logs (`.jsonl.zst`, most of them on a Codex machine) | Read | Usually skipped | — |
+| Needs a key or an account | **No** | No | No |
+| Network | **None**; the bundle contains no network call and CI fails if one appears | Varies | Varies |
+
+It is the opposite of an archive: a small, readable record of what you asked for, redacted, that you can glance at a year later.
+
+## Files accessed outside your vault
+
+The plugin is desktop-only and reads these folders with Node's file system, read-only. It writes only into your daily notes. Each source is off until you turn it on, and the first time you do, a page lists every folder below and asks which to allow.
+
+| Path (changeable) | Why | Access |
+|---|---|---|
+| `~/.claude/projects/**/*.jsonl` | Claude Code's session logs. Only `user` records you typed are kept (plus words typed while the assistant was still working, which Claude Code stores as `queued_command` attachments); tool results, injected reminders, continuation summaries and sub-agent lines are skipped. The last sentence of the reply before each of your messages is kept as context. | Read-only |
+| `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` and `.jsonl.zst`, `~/.codex/archived_sessions/` | Codex's session logs. Only threads whose first line says `thread_source: user` are read; reviews and sub-agents are not. Compressed logs are decoded with Node's built-in zstd when the Obsidian installer ships it, otherwise with the bundled [fzstd](https://github.com/101arrowz/fzstd) (MIT). | Read-only |
+| A folder you choose, holding ChatGPT export ZIPs or the folders they were extracted to | The official export (Settings → Data controls → Export data). Only messages with `author.role = user` are read. When exports from more than one account share the folder, you pick one by the email in `user.json`. | Read-only |
+| `<vault>/.obsidian/plugins/said-today/data.json` | Your settings, the last day that ran, and for each log file its size, modification time and the days it covers, so unchanged files are not parsed twice. **No message text is stored here.** | Read and write |
+
+Nothing is sent anywhere: there is no `fetch`, `requestUrl` or `XMLHttpRequest` in the code, and the CI job refuses a build that contains one.
+
+## Install
+
+Until it is listed in the community directory: download `main.js`, `manifest.json` and `styles.css` from a release into `<vault>/.obsidian/plugins/said-today/`, reload Obsidian and enable **Said Today**. Obsidian 1.13 or later, desktop only.
+
+## Set up
+
+1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Each source shows its folder and how many logs were found there.
+2. **When.** The daily run time (default 23:30, while Obsidian is open), whether to catch up missed days, your time zone (empty follows the system) and when your day starts (default 04:00, so a 01:00 message belongs to the evening you wrote it).
+3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The limit of entries a day and characters an entry, and whether to keep the assistant's last sentence as context.
+4. **Redaction.** On by default. Add your own patterns, one regular expression per line, optionally `pattern => replacement`.
+
+Run **Said Today: Write today** from the command palette to try it now, or **Write a chosen day** for an earlier date.
+
+<img src="docs/screenshots/settings.png" width="900" alt="The settings tab: sources with folder and file counts, run time, day start, daily note options and redaction">
+
+## What a run does
+
+1. Reads the enabled sources for that day (Codex logs are also looked up for the 14 days before, since a thread is filed by the day it started).
+2. Keeps only your own words. Drops reminders, scheduled prompts, tool output, continuation summaries, sub-agent lines and messages that are only a pasted document; long pasted material keeps its opening. A message edited and sent again keeps the last version; a forked session's copy is not repeated.
+3. Redacts: OpenAI, Anthropic, Google, AWS, GitHub and Slack keys, JSON web tokens, private key blocks, database connection strings, passwords, email addresses, Chinese ID and mobile numbers, Japanese phone numbers, and your own patterns.
+4. Shows the preview. Every replacement is highlighted; the × leaves an entry out. Turning redaction off is allowed and warned about.
+5. Writes between `<!-- said-today:start -->` and `<!-- said-today:end -->` in that day's note, creating the note from your template when it does not exist. Everything outside the markers stays byte for byte, and running again only replaces that span. When a source could not be read, the section ends with a line saying which and why.
+
+<img src="docs/screenshots/preview.png" width="900" alt="The preview: entries grouped by day with time, tool and title; a redacted key is highlighted; each entry has a remove button">
+
+## FAQ
+
+**How do I export ChatGPT?** In ChatGPT: Settings → Data controls → Export data. A link arrives by email; download the ZIP into the folder you chose in the plugin. Recent exports split conversations into `conversations-000.json`, `-001.json` and so on; both the split and the single `conversations.json` are read, and the same message is never written twice even when two exports overlap.
+
+**Why desktop only?** The logs live in `~/.claude` and `~/.codex` on the computer where you use those tools; phones do not have them. The daily notes the plugin writes sync to your phone like any other note.
+
+**Why did a day say "Not read: Codex (folder not found)"?** The folder in settings does not exist on this computer. Check the path (the settings show how many logs each folder holds), or turn that source off.
+
+**Why is a day missing, or an entry I expected?** The day ran? Said Today runs only while Obsidian is open at the run time, and catches up at most 7 days on the next start; use **Write a chosen day** for older ones. The message may have been filtered: anything starting with `<`, a system reminder, a scheduled prompt, a continuation summary or a message in a sub-agent is not yours. Codex threads not opened by you (reviews, sub-agents) are skipped on purpose.
+
+**Can I keep the original text of a redacted entry?** No; the plugin never stores message text, and the daily note is the only output. Turn redaction off in settings before a run if you really want the raw text, and a warning stays on the preview.
+
+**Will it change the rest of my daily note?** No. Only the span between the two markers is written. If you delete the markers, the next run appends a fresh section instead of editing anything else.
+
+## Development
+
+```bash
+npm install
+npm test        # Node's test runner on made-up log samples under tests/fixtures
+npm run lint    # eslint-plugin-obsidianmd, also with the directory scanner's type setup, and stylelint
+npm run build   # tsc then esbuild → main.js
+```
+
+Samples under `tests/fixtures` are invented and regenerated with `node tests/fixtures/build.mjs`. Please do not add real logs.
+
+## Licence
+
+MIT.

@@ -1,0 +1,91 @@
+<div align="center">
+
+# Said Today（今日所言）
+
+**你今天在 Claude Code、Codex、ChatGPT 里说过的话，晚上自动写进当天的日记。只收你自己打的字，全在本机，不要密钥。**
+
+[English →](README.md)
+
+<img src="docs/screenshots/daily-note.png" width="900" alt="日记里的 Said today 一段：每行是时间、工具、会话标题和你打的原话，原话用「」包住">
+
+</div>
+
+## 和别家的区别
+
+| | Said Today | 会话存档类（Claude Sessions、Codex Session Archive、Claude Code Sync…） | 导入类（Nexus AI Chat Importer…） |
+|---|---|---|---|
+| 单位 | **按天**，写进你已有的日记 | 每个会话一篇 | 每段对话一篇 |
+| 收什么 | **只收你打的字**，逐字，带时间和它回答的那句 | 整段记录，含工具调用 | 整段记录 |
+| 来源 | **Claude Code、Codex、ChatGPT 导出合在一起** | 各管一家 | 只有网页版导出 |
+| Codex 的压缩日志（`.jsonl.zst`，一台 Codex 机器上占大多数） | 读 | 多数跳过 | — |
+| 要不要密钥或账号 | **不要** | 不要 | 不要 |
+| 联网 | **不联**。打包产物里没有任何网络调用，CI 发现就报错 | 不一 | 不一 |
+
+它不是存档，是一份看得下去的“我今天要过什么”，打过码，一年后翻开还能看。
+
+## 读取库外的哪些文件
+
+插件只在电脑上运行，用 Node 的文件系统**只读**下面这些文件夹，只往你的日记里写。每个来源默认关闭；第一次打开时会弹出一页，列出下面每个文件夹，由你逐个勾选。
+
+| 路径（可改） | 为什么 | 权限 |
+|---|---|---|
+| `~/.claude/projects/**/*.jsonl` | Claude Code 的会话日志。只留你打的 `user` 记录（加上 AI 干活时你插的话，Claude Code 把它们存成 `queued_command` 附件）；工具结果、系统注入的提醒、压缩摘要、子代理的话都跳过。每条前面 AI 刚说的最后一句留作上下文。 | 只读 |
+| `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 与 `.jsonl.zst`、`~/.codex/archived_sessions/` | Codex 的会话日志。只读首行 `thread_source: user` 的线程，审查和子代理不读。压缩日志优先用 Obsidian 内置 Node 的 zstd 解，没有时用打包进来的 [fzstd](https://github.com/101arrowz/fzstd)（MIT）。 | 只读 |
+| 你指定的一个文件夹，放 ChatGPT 导出的 ZIP 或解压后的文件夹 | 官方导出（设置 → 数据控制 → 导出数据）。只读 `author.role = user` 的消息。文件夹里有多个账号的导出时，按 `user.json` 里的邮箱选一个。 | 只读 |
+| `<库>/.obsidian/plugins/said-today/data.json` | 你的设置、上次跑到哪一天，以及每个日志文件的大小、修改时间和它包含哪些天，用来跳过没变的文件。**这里不存任何原话。** | 读写 |
+
+不往外发任何东西：代码里没有 `fetch`、`requestUrl`、`XMLHttpRequest`，CI 里一旦出现就构建失败。
+
+## 安装
+
+上架前：从 release 下载 `main.js`、`manifest.json`、`styles.css` 放进 `<库>/.obsidian/plugins/said-today/`，重载 Obsidian，启用 **Said Today**。需要 Obsidian 1.13 以上，仅电脑端。
+
+## 设置
+
+1. **设置 → Said Today → Sources。** 打开 Claude Code、Codex 或 ChatGPT。第一次打开任一开关会弹出“读取库外哪些文件夹”的页面，勾选你允许的。每个来源下面显示它的文件夹和找到多少个日志。
+2. **When。** 每天几点跑（默认 23:30，Obsidian 开着时）、要不要补漏跑的日子、时区（空着跟系统）、一天从几点开始（默认 04:00，所以凌晨 1 点说的话算前一天晚上）。
+3. **Daily note。** 文件夹、日期格式、模板都取自自带的 **Daily notes** 核心插件。可以指定写在哪个标题下，不指定就在文末加一节 `## Said today`。还有每天最多几条、每条最长多少字、要不要带 AI 刚说的那句。
+4. **Redaction。** 默认开。可以加自己的规则，一行一个正则，也可以写成 `pattern => replacement`。
+
+命令面板里运行 **Said Today: Write today** 立刻试一次，或用 **Write a chosen day** 写更早的某天。
+
+<img src="docs/screenshots/settings.png" width="900" alt="设置页：三个来源及文件夹和文件数、运行时间、一天起点、日记选项、打码">
+
+## 跑一次会发生什么
+
+1. 读当天启用的来源（Codex 的日志还会往前多看 14 天，因为线程按开始那天归档）。
+2. 只留你自己的话。去掉提醒、定时任务提示词、工具输出、压缩摘要、子代理的话、整条都是贴进来的文档的消息；很长的粘贴材料只留开头。改了再发的保留最后一版；分叉会话里的复制不重复。
+3. 打码：OpenAI、Anthropic、Google、AWS、GitHub、Slack 密钥，JWT，私钥块，数据库连接串，密码，邮箱，中国身份证号和手机号，日本电话，以及你自己的规则。
+4. 弹出预览。每处替换都标黄，点 × 可以把某条去掉。打码可以关，关了会一直提醒。
+5. 写进当天日记的 `<!-- said-today:start -->` 和 `<!-- said-today:end -->` 之间；日记不存在就按你的模板新建。标记外的内容一个字节都不动，重跑只替换这一段。某个来源读不到时，这一段末尾写一行说明是哪个、为什么。
+
+<img src="docs/screenshots/preview.png" width="900" alt="预览：按天分组的条目，带时间、工具和标题；被打码的密钥标黄；每条有去掉按钮">
+
+## 常见问题
+
+**ChatGPT 怎么导出？** 在 ChatGPT 里：设置 → 数据控制 → 导出数据。邮件里会收到链接，把 ZIP 下载到你在插件里指定的文件夹。新版导出会把对话拆成 `conversations-000.json`、`-001.json`……，拆分和单个 `conversations.json` 都能读；两次导出有重叠时，同一条消息也不会写两次。
+
+**为什么只在电脑上？** 日志在你用这些工具的那台电脑的 `~/.claude` 和 `~/.codex` 里，手机上没有。插件写出来的日记会像普通笔记一样同步到手机。
+
+**为什么某天写着 “Not read: Codex (folder not found)”？** 设置里的文件夹在这台电脑上不存在。检查路径（设置页会显示每个文件夹里有多少日志），或者把那个来源关掉。
+
+**为什么少了一天，或少了我记得说过的一句？** 那天跑了吗？Said Today 只在到点时 Obsidian 开着才跑，下次启动最多补 7 天；更早的用 **Write a chosen day**。那句话也可能被过滤了：以 `<` 开头的、系统提醒、定时任务提示词、压缩摘要、子代理里的消息都不算你说的。Codex 里不是你开的线程（审查、子代理）是故意跳过的。
+
+**被打码的那条能找回原文吗？** 不能。插件不存任何原话，日记是唯一的输出。真要原文，跑之前在设置里把打码关掉，预览上会一直有提醒。
+
+**会改我日记里的其他内容吗？** 不会。只写两个标记之间。如果你把标记删了，下次会在文末追加新的一段，不会动别的。
+
+## 开发
+
+```bash
+npm install
+npm test        # Node 自带的测试器，跑 tests/fixtures 下的自造样本
+npm run lint    # eslint-plugin-obsidianmd，另按目录扫描器的类型环境再跑一遍，加 stylelint
+npm run build   # tsc 再 esbuild → main.js
+```
+
+`tests/fixtures` 下的样本都是编的，用 `node tests/fixtures/build.mjs` 重新生成。请不要加真实日志。
+
+## 许可
+
+MIT。
