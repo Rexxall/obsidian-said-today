@@ -1,0 +1,7 @@
+node_modules/
+main.js
+data.json
+release/
+*.zip
+!tests/fixtures/**/*.zip
+.DS_Store

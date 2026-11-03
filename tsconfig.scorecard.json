@@ -1,0 +1,15 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"types": [],
+		"paths": {
+			"fs": ["./tests/types/unresolved.d.ts"],
+			"os": ["./tests/types/unresolved.d.ts"],
+			"path": ["./tests/types/unresolved.d.ts"],
+			"zlib": ["./tests/types/unresolved.d.ts"],
+			"readline": ["./tests/types/unresolved.d.ts"],
+			"fzstd": ["./tests/types/unresolved.d.ts"]
+		}
+	},
+	"include": ["src/**/*.ts"]
+}

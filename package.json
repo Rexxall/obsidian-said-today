@@ -1,0 +1,31 @@
+{
+	"name": "said-today",
+	"version": "0.1.0",
+	"description": "What you said to Claude Code, Codex and ChatGPT today, written into tonight's daily note. Local only, no API key.",
+	"main": "main.js",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"test": "node tests/run-tests.mjs",
+		"lint": "eslint --max-warnings 0 . && eslint --max-warnings 0 -c eslint.scorecard.config.mjs . && stylelint --max-warnings 0 styles.css"
+	},
+	"keywords": [],
+	"author": "Rexxall",
+	"license": "MIT",
+	"dependencies": {
+		"fzstd": "0.1.1"
+	},
+	"devDependencies": {
+		"@eslint/js": "9.39.5",
+		"@types/node": "^16.18.126",
+		"esbuild": "0.17.3",
+		"eslint": "9.39.5",
+		"eslint-plugin-obsidianmd": "0.4.2",
+		"globals": "17.13.0",
+		"obsidian": "^1.14.4",
+		"stylelint": "17.16.0",
+		"tslib": "2.4.0",
+		"typescript": "5.9.3",
+		"typescript-eslint": "8.72.1"
+	}
+}
