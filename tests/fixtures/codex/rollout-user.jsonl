@@ -1,0 +1,8 @@
+{"timestamp":"2026-03-10T02:00:00.000Z","type":"session_meta","payload":{"id":"sess-0001","timestamp":"2026-03-10T02:00:00.000Z","cwd":"/home/someone/projects/garden","thread_source":"user","cli_version":"0.0.0"}}
+{"timestamp":"2026-03-10T02:00:01.000Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"# AGENTS.md instructions for the agent"}]}}
+{"timestamp":"2026-03-10T02:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n  <cwd>/home/someone/projects/garden</cwd>\n</environment_context>"}]}}
+{"timestamp":"2026-03-10T02:01:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Write a watering schedule"}]}}
+{"timestamp":"2026-03-10T02:01:30.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Here is a weekly schedule: Monday and Thursday."}]}}
+{"timestamp":"2026-03-10T02:02:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# Files mentioned by the user:\n- notes.md\n\n## My request:\nMake it twice a week"}]}}
+{"timestamp":"2026-03-10T02:02:01.000Z","type":"event_msg","payload":{"type":"task_started"}}
+{"timestamp":"2026-03-11T05:00:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Thanks, that works"}]}}

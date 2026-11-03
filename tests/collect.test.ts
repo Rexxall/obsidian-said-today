@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import path from 'node:path';
+import { CollectSettings, buildDrafts, collectDays } from '../src/collect';
+import { Utterance } from '../src/types';
+
+const fixtures = process.env.FIXTURES as string;
+const settings = (over: Partial<CollectSettings> = {}): CollectSettings => ({
+	claude: { enabled: true, path: path.join(fixtures) },
+	codex: { enabled: false, path: path.join(fixtures, 'no-codex') },
+	chatgpt: { enabled: true, path: path.join(fixtures, 'chatgpt'), account: 'alice@example.com' },
+	timeZone: 'Asia/Tokyo', dayStartHour: 4, skipPrefixes: [], excludeTitles: [], maxPerDay: 0, maxChars: 0, redact: true, customRedactions: [], ...over,
+});
+const u = (over: Partial<Utterance>): Utterance => ({ source: 'claude', at: 1, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'T', text: 't', context: '', hasImage: false, ...over });
+
+test('two days from the fixtures, with redaction, cross-day entries and per-day reports', async () => {
+	const drafts = await collectDays(['2026-03-10', '2026-03-11'], settings());
+	assert.equal(drafts.length, 2);
+	const [d10, d11] = drafts;
+	// Chronological: the 01:30 message was typed after midnight, at the end of that diary day.
+	assert.deepEqual(d10.entries.map(e => `${e.time} ${e.shown}`), [
+		'10:00 Help me plan the tomato beds',
+		'10:00 How do I keep a sourdough starter alive?',
+		'10:01 Can I keep it in the fridge?',
+		'10:02 Cherry and Roma, my key is [key removed]',
+		'10:05 also add basil',
+		'12:00 A session with no title',
+		'01:30 what is this plant? [image]',
+	]);
+	const redacted = d10.entries.find(e => e.redactions)!;
+	assert.deepEqual(redacted.marks.map(([s, e]) => redacted.shown.slice(s, e)), ['[key removed]']);
+	assert.deepEqual(d11.entries.map(e => e.shown), ['Where was this taken? [image]', 'Where was this taken? It was in spring.', 'Next day: order seeds']);
+	assert.deepEqual(d10.reports.map(r => [r.source, r.status, r.entries]), [['claude', 'ok', 5], ['chatgpt', 'ok', 2]]);
+});
+
+test('the first entry of a day at 01:30 is the night before, not the morning after', async () => {
+	const [d10] = await collectDays(['2026-03-10'], settings({ dayStartHour: 0 }));
+	assert.ok(!d10.entries.some(e => e.shown.startsWith('what is this plant')));
+});
+
+test('limits, title exclusion, redaction off and the sources not read', () => {
+	const all = [u({ at: 1, text: 'a sk-ABCDEFGHIJKLMNOPQRSTUV' }), u({ at: 2, time: '10:01', text: 'b'.repeat(50) }), u({ at: 3, time: '10:02', text: 'c' }), u({ at: 4, time: '10:03', sessionTitle: 'Shared desk', text: 'not mine' })];
+	const reports = [{ source: 'claude' as const, status: 'ok' as const, files: 1, entries: 4 }, { source: 'codex' as const, status: 'ok' as const, files: 2, entries: 0 }];
+	const [d] = buildDrafts(['2026-03-10'], all, reports, settings({ maxPerDay: 2, maxChars: 10, excludeTitles: ['shared'] }));
+	assert.deepEqual(d.entries.map(e => e.shown), ['a [key removed]', 'bbbbbbbbbb…']);
+	assert.equal(d.omitted, 1);
+	assert.deepEqual(d.reports.map(r => [r.source, r.status]), [['claude', 'ok'], ['codex', 'empty']]);
+	const [raw] = buildDrafts(['2026-03-10'], all, reports, settings({ redact: false }));
+	assert.equal(raw.entries[0].shown, 'a sk-ABCDEFGHIJKLMNOPQRSTUV');
+	assert.equal(raw.entries[0].redactions, 0);
+});
