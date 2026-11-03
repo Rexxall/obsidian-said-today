@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as zlib from 'node:zlib';
@@ -60,6 +60,15 @@ test('the first line is read from a prefix, compressed or not', () => {
 		for (const backend of ['fzstd', 'node'] as const) {
 			const head = zstdPeekText(big, 65_536, backend);
 			assert.ok(head && head.startsWith(first) && head.length < 1_200_000, backend);
+		}
+		// A file larger than the peek window: the first line still comes from the prefix, without an "unexpected end" error.
+		const dir = mkdtempSync(path.join(tmpdir(), 'said-today-peek-'));
+		try {
+			const file = path.join(dir, 'rollout-big.jsonl.zst');
+			writeFileSync(file, big);
+			assert.equal(peekFirstLine(file), first);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
 	}
 });

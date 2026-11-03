@@ -40,7 +40,8 @@ export function codexMeta(firstLine: string): CodexMeta | null {
 
 /** The first line of a log without reading or decoding the whole file; null when it cannot be told from the start. */
 export function peekFirstLine(file: string): string | null {
-	const head = file.endsWith('.zst') ? zstdPeekText(readFilePrefix(file, PEEK_BYTES)) : bytesToText(readFilePrefix(file, 65_536));
+	// One byte more than the peek size tells a whole small file from the start of a large one.
+	const head = file.endsWith('.zst') ? zstdPeekText(readFilePrefix(file, PEEK_BYTES + 1), PEEK_BYTES) : bytesToText(readFilePrefix(file, 65_536));
 	if (head === null) return null;
 	const newline = head.indexOf('\n');
 	return newline === -1 ? null : head.slice(0, newline);
