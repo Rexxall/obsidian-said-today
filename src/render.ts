@@ -35,6 +35,9 @@ export function resolveQuotes(style: QuoteStyle, language: string): [string, str
 	return /^(zh|ja|ko)\b/i.test(language) ? QUOTE_MARKS.corner : QUOTE_MARKS.none;
 }
 
+/** Sources that could not be read at all; one that was read and had nothing for the day is not listed. */
+export const unread = (r: SourceReport): boolean => r.status === 'missing' || r.status === 'error' || r.status === 'no-account';
+
 export function reportReason(r: SourceReport): string {
 	switch (r.status) {
 		case 'missing': return 'folder not found';
@@ -58,8 +61,41 @@ export function showContext(entries: Entry[], index: number): boolean {
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const when = (e: Entry) => e.nextDay ? `**${e.time}** (next day)` : `**${e.time}**`;
-const said = (e: Entry, q: [string, string]) => `${q[0]}${e.shown}${q[1]}`;
+const when = (e: Entry, markNextDay = true) => e.nextDay && markNextDay ? `**${e.time}** (next day)` : `**${e.time}**`;
+const said = (e: Entry, q: [string, string]) => `${q[0]}${escapeBody(e.shown)}${q[1]}`;
+
+const TRAILING_PUNCTUATION = /[\s.,;:，、。；：]+$/;
+
+/**
+ * Keeps your words as typed but stops them from acting on the vault: `[[…]]` would create a link,
+ * `#word` a tag, `<tag>` raw HTML. Emphasis and code you typed yourself still render.
+ */
+export function escapeBody(text: string): string {
+	return text
+		.replace(/\[\[/g, '\\[\\[')
+		.replace(/(^|\s)#(?=[^\s\d#])/g, '$1\\#')
+		.replace(/<(?=[A-Za-z/!])/g, '\\<');
+}
+
+/** A conversation title sits inside Markdown the plugin wrote, so every marker in it is escaped. */
+export function escapeTitle(text: string): string {
+	return text.replace(/[\\*_`[\]#<~]/g, '\\$&');
+}
+
+/** At most 60 characters, cut at a word boundary when there is one; Claude Code's own titles can run much longer. */
+export function clipTitle(text: string): string {
+	const chars = Array.from(text);
+	if (chars.length <= 60) return text;
+	const head = chars.slice(0, 60).join('');
+	const space = head.lastIndexOf(' ');
+	return `${(space > 30 ? head.slice(0, space) : head).replace(TRAILING_PUNCTUATION, '')}…`;
+}
+
+/** The name a conversation shows: its own title, clipped and escaped, or its first words. */
+export function displayTitle(e: Pick<Entry, 'sessionTitle' | 'shown'>): string {
+	const own = tidy(e.sessionTitle);
+	return escapeTitle(own ? clipTitle(own) : fallbackTitle(e.shown));
+}
 
 /** `3 apps · 5 conversations · 11 messages`, in italics. */
 export function overviewLine(entries: Entry[]): string {
@@ -79,13 +115,13 @@ export const conversationKey = (e: Pick<Entry, 'source' | 'sessionId'>) => `${e.
 
 /** The first few words of what you said, for a conversation that was never named. */
 export function fallbackTitle(text: string): string {
-	const clean = tidy(text.replace(/\[image\]/g, '')).replace(/[.,;:，、。；：]+$/, '');
+	const clean = tidy(text.replace(/\[image\]/g, '')).replace(TRAILING_PUNCTUATION, '');
 	if (!clean) return 'Untitled conversation';
 	const words = clean.split(' ');
-	if (words.length > 6) return `${words.slice(0, 6).join(' ')}…`;
+	if (words.length > 6) return `${words.slice(0, 6).join(' ').replace(TRAILING_PUNCTUATION, '')}…`;
 	const chars = Array.from(clean);
 	const limit = words.length === 1 ? 24 : 48;
-	return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : clean;
+	return chars.length > limit ? `${chars.slice(0, limit).join('').replace(TRAILING_PUNCTUATION, '')}…` : clean;
 }
 
 /** Entries of one day by conversation, in the order the conversations were first spoken to. */
@@ -95,7 +131,7 @@ export function groupByConversation(entries: Entry[]): Conversation[] {
 		const key = conversationKey(e);
 		const group = groups.get(key);
 		if (group) group.entries.push(e);
-		else groups.set(key, { source: e.source, sessionId: e.sessionId, title: tidy(e.sessionTitle) || fallbackTitle(e.shown), entries: [e] });
+		else groups.set(key, { source: e.source, sessionId: e.sessionId, title: displayTitle(e), entries: [e] });
 	}
 	return Array.from(groups.values());
 }
@@ -124,20 +160,23 @@ export function conversationLines(c: Conversation, opts: RenderOptions): string[
 	const app = SOURCE_LABEL[c.source];
 	const lines = [`> [!abstract|said-today ${c.source}]${opts.folded ? '-' : '+'} ${conversationTitle(c)}`];
 	const context = (i: number) => opts.includeContext && showContext(c.entries, i);
-	if (context(0)) lines.push(`> - *${app}: ${tidy(c.entries[0].contextShown)}*`);
+	const reply = (e: Entry) => `*${app}: ${escapeBody(tidy(e.contextShown))}*`;
+	// A conversation held entirely after midnight says so once, in the title.
+	const markEach = !c.entries.every(e => e.nextDay);
+	if (context(0)) lines.push(`> - ${reply(c.entries[0])}`);
 	c.entries.forEach((e, i) => {
-		lines.push(`> - ${when(e)} ${said(e, opts.quotes)}`);
-		if (i + 1 < c.entries.length && context(i + 1)) lines.push(`>     - *${app}: ${tidy(c.entries[i + 1].contextShown)}*`);
+		lines.push(`> - ${when(e, markEach)} ${said(e, opts.quotes)}`);
+		if (i + 1 < c.entries.length && context(i + 1)) lines.push(`>     - ${reply(c.entries[i + 1])}`);
 	});
 	return lines;
 }
 
 /** Timeline layout: the assistant's line as its own item above the words that answered it. */
 export function contextLine(e: Entry): string {
-	return `- *${SOURCE_LABEL[e.source]} said: ${tidy(e.contextShown)}*`;
+	return `- *${SOURCE_LABEL[e.source]} said: ${escapeBody(tidy(e.contextShown))}*`;
 }
 
-export function entryLine(e: Entry, quotes: [string, string] = ['', ''], title = tidy(e.sessionTitle) || fallbackTitle(e.shown)): string {
+export function entryLine(e: Entry, quotes: [string, string] = ['', ''], title = displayTitle(e)): string {
 	return `- ${when(e)} · ${SOURCE_LABEL[e.source]} · ${title} — ${said(e, quotes)}`;
 }
 
@@ -160,7 +199,7 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 		});
 	}
 	if (draft.omitted > 0) lines.push('', `*…and ${draft.omitted} more not shown (limit ${opts.maxPerDay} a day).*`);
-	const missing = draft.reports.filter(r => r.status !== 'ok' && r.status !== 'off').map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`);
+	const missing = draft.reports.filter(unread).map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`);
 	if (missing.length) lines.push('', `*Not read: ${missing.join('; ')}.*`);
 	lines.push(END_MARK);
 	return lines.join('\n');

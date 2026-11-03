@@ -45,7 +45,7 @@ Until it is listed in the community directory: download `main.js`, `manifest.jso
 
 ## What it writes
 
-One foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested in italics under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it.
+One foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested in italics under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it; long titles are clipped. `[[links]]`, `#tags` and HTML in your words are escaped, so a note never gains links or tags you did not put there.
 
 Plain Markdown and Obsidian's built-in callouts, so the note reads the same in any editor and on the phone. The callouts carry `said-today` and the app as callout metadata, which Obsidian ignores on its own; while the plugin is installed, its stylesheet uses it to colour the title, tighten the spacing and give each app its own icon.
 

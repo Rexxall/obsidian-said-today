@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { END_MARK, RenderOptions, START_MARK, applyBlock, conversationTitle, fallbackTitle, groupByConversation, overviewLine, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, groupByConversation, overviewLine, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
 import { DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
@@ -24,7 +24,7 @@ test('the block lists entries, context, the overflow and the sources not read', 
 		'',
 		'*…and 3 more not shown (limit 2 a day).*',
 		'',
-		'*Not read: Codex (folder not found); ChatGPT (nothing for this day).*',
+		'*Not read: Codex (folder not found).*',
 		END_MARK,
 	].join('\n'));
 	const empty = renderBlock(draft(), timeline({ includeContext: false }));
@@ -64,8 +64,6 @@ test('grouped: one quote callout per conversation, in the order first spoken to,
 		'',
 		'> [!abstract|said-today claude]+ Remind me which bulbs go in… · *Claude Code · 12:00*',
 		'> - **12:00** Remind me which bulbs go in before the first frost',
-		'',
-		'*Not read: Codex (nothing for this day).*',
 		END_MARK,
 	].join('\n'));
 	const folded = renderBlock(draft({ entries: entries.slice(0, 1) }), grouped({ folded: true, overview: false, quotes: ['“', '”'], includeContext: false }));
@@ -84,6 +82,40 @@ test('the assistant line before the first message of a conversation stays a top-
 		'> - **09:00** carrying on from last night',
 		'> - **09:01** yes',
 	]);
+});
+
+test('worst-case text: markers in titles are escaped, links and tags in your words are defused, long titles are clipped', () => {
+	assert.equal(escapeTitle('2*3 grid _draft_ [[not a link]] #todo <b>'), '2\\*3 grid \\_draft\\_ \\[\\[not a link\\]\\] \\#todo \\<b>');
+	assert.equal(escapeBody('use `*args` and **kwargs, see [[Garden plan]] and #todo, issue #12, a<b, <div>'), 'use `*args` and **kwargs, see \\[\\[Garden plan]] and \\#todo, issue #12, a\\<b, \\<div>');
+	const long = 'Investigating why the nightly backup job silently skips the archived_sessions folder when the disk is nearly full';
+	assert.equal(clipTitle(long), 'Investigating why the nightly backup job silently skips the…');
+	assert.ok(Array.from(clipTitle(long)).length <= 61);
+	assert.equal(clipTitle('short'), 'short');
+	assert.equal(clipTitle('这'.repeat(70)), `${'这'.repeat(60)}…`);
+	assert.equal(fallbackTitle('帮我看看这段关于番茄苗移栽时间的笔记有没有写错，特别是夜间最低温度那一条'), '帮我看看这段关于番茄苗移栽时间的笔记有没有写错…');
+	const entries = [
+		entry({ sessionTitle: '2*3 grid _draft_', shown: 'see [[Garden plan]] and #todo', contextShown: 'Try <b>bold</b>.' }),
+		entry({ time: '10:01', sessionTitle: '2*3 grid _draft_', shown: 'ok', contextShown: 'Try <b>bold</b>.' }),
+	];
+	const block = renderBlock(draft({ entries }), grouped({ overview: false }));
+	assert.deepEqual(block.split('\n').slice(1, -1), [
+		'> [!abstract|said-today claude]+ 2\\*3 grid \\_draft\\_ · *Claude Code · 10:00 – 10:01*',
+		'> - *Claude Code: Try \\<b>bold\\</b>.*',
+		'> - **10:00** see \\[\\[Garden plan]] and \\#todo',
+		'> - **10:01** ok',
+	]);
+});
+
+test('a conversation held entirely after midnight says so once, in the title', () => {
+	const night = [entry({ time: '00:30', shown: 'still awake', nextDay: true }), entry({ time: '01:10', shown: 'tag it', nextDay: true })];
+	const block = renderBlock(draft({ entries: night }), grouped({ overview: false }));
+	assert.deepEqual(block.split('\n').slice(1, -1), [
+		'> [!abstract|said-today claude]+ Garden plan · *Claude Code · 00:30 – 01:10 (next day)*',
+		'> - **00:30** still awake',
+		'> - **01:10** tag it',
+	]);
+	const mixed = [entry({ time: '23:50', shown: 'late' }), entry({ time: '01:30', shown: 'later', nextDay: true })];
+	assert.ok(renderBlock(draft({ entries: mixed }), grouped()).includes('> - **01:30** (next day) later'));
 });
 
 test('untitled conversations are named by their first words, in both layouts', () => {

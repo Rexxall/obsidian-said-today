@@ -1,5 +1,5 @@
 import { Modal, Notice, Setting, setIcon } from 'obsidian';
-import { conversationKey, groupByConversation, reportReason, showContext } from './render';
+import { conversationKey, groupByConversation, reportReason, showContext, unread } from './render';
 import { DayDraft, Entry, SOURCE_LABEL } from './types';
 
 export interface PreviewOptions {
@@ -56,7 +56,7 @@ export class PreviewModal extends Modal {
 		if (redactions) bits.push(`${redactions} redacted`);
 		if (draft.omitted) bits.push(`${draft.omitted} over the daily limit`);
 		section.createDiv({ cls: 'said-today-summary', text: bits.join(' · ') });
-		const missing = draft.reports.filter(r => r.status !== 'ok' && r.status !== 'off');
+		const missing = draft.reports.filter(unread);
 		if (missing.length) section.createDiv({ cls: 'said-today-summary', text: `Not read: ${missing.map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`).join('; ')}` });
 		if (!draft.entries.length) {
 			section.createEl('p', { cls: 'said-today-empty', text: 'Nothing you typed was found for this day. Writing adds a line saying so, with the sources that were not read.' });
