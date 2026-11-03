@@ -1,0 +1,216 @@
+import { Notice, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
+import { ConsentModal } from './consentModal';
+import { dailyNoteConfig } from './dailyNote';
+import { isValidClock, isValidZone, resolveZone } from './days';
+import type SaidTodayPlugin from './main';
+import { BUILTIN_RULES, parseCustomRules } from './redact';
+import { probeChatgpt } from './sources/chatgpt';
+import { probeClaude } from './sources/claude';
+import { probeCodex } from './sources/codex';
+import { expandHome, shortenHome } from './sources/fsutil';
+import { zstdBackend } from './sources/zstd';
+import { SOURCE_LABEL, SourceId } from './types';
+
+export interface SourceSetting {
+	enabled: boolean;
+	/** A folder on this computer; `~` is the home folder. */
+	path: string;
+}
+
+export interface SaidTodaySettings {
+	/** 0 until the user has seen the list of folders read outside the vault. */
+	consentVersion: number;
+	claude: SourceSetting;
+	codex: SourceSetting;
+	chatgpt: SourceSetting & { account: string };
+	/** IANA name; empty follows the system. */
+	timeZone: string;
+	dayStartHour: number;
+	runTime: string;
+	previewBeforeWrite: boolean;
+	catchUpMissedDays: boolean;
+	heading: string;
+	includeContext: boolean;
+	maxPerDay: number;
+	maxChars: number;
+	skipPrefixes: string[];
+	excludeTitles: string[];
+	redact: boolean;
+	customRedactions: string[];
+}
+
+import { MAX_CATCH_UP_DAYS } from './scheduler';
+
+export const CONSENT_VERSION = 1;
+
+export const DEFAULT_PATHS: Record<SourceId, string> = {
+	claude: '~/.claude/projects',
+	codex: '~/.codex',
+	chatgpt: '',
+};
+
+export const DEFAULT_SETTINGS: SaidTodaySettings = {
+	consentVersion: 0,
+	claude: { enabled: false, path: DEFAULT_PATHS.claude },
+	codex: { enabled: false, path: DEFAULT_PATHS.codex },
+	chatgpt: { enabled: false, path: DEFAULT_PATHS.chatgpt, account: '' },
+	timeZone: '',
+	dayStartHour: 4,
+	runTime: '23:30',
+	previewBeforeWrite: true,
+	catchUpMissedDays: true,
+	heading: '',
+	includeContext: true,
+	maxPerDay: 80,
+	maxChars: 400,
+	skipPrefixes: [],
+	excludeTitles: [],
+	redact: true,
+	customRedactions: [],
+};
+
+/** Why each folder is read; shown on the consent page, in settings and in the README. */
+export const SOURCE_REASON: Record<SourceId, string> = {
+	claude: 'Claude Code keeps one .jsonl log per session here. Only the lines you typed are kept. Tool output and the replies are skipped, except the last sentence before each of your messages, which is kept as context.',
+	codex: 'Codex keeps its session logs here, most of them zstd-compressed. Only threads you opened yourself are read; reviews and sub-agents are skipped.',
+	chatgpt: 'A folder where you keep the ZIP files ChatGPT exports (Settings → Data controls → Export data). Only the messages you wrote are read.',
+};
+
+function readPath(root: unknown, key: string): unknown {
+	return key.split('.').reduce<unknown>((value, part) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined), root);
+}
+
+function writePath(root: object, key: string, value: unknown): void {
+	const parts = key.split('.');
+	const last = parts.pop();
+	const target = parts.reduce<unknown>((obj, part) => (obj && typeof obj === 'object' ? (obj as Record<string, unknown>)[part] : undefined), root);
+	if (last && target && typeof target === 'object') (target as Record<string, unknown>)[last] = value;
+}
+
+const LIST_KEYS = new Set(['skipPrefixes', 'excludeTitles', 'customRedactions']);
+const toLines = (value: unknown) => (typeof value === 'string' ? value.split('\n').map(l => l.trim()).filter(Boolean) : []);
+
+/** Fills missing keys, including inside the per-source objects, after a load or an upgrade. */
+export function mergeSettings(stored: unknown): SaidTodaySettings {
+	const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<SaidTodaySettings>;
+	return {
+		...DEFAULT_SETTINGS,
+		...s,
+		claude: { ...DEFAULT_SETTINGS.claude, ...s.claude },
+		codex: { ...DEFAULT_SETTINGS.codex, ...s.codex },
+		chatgpt: { ...DEFAULT_SETTINGS.chatgpt, ...s.chatgpt },
+		skipPrefixes: Array.isArray(s.skipPrefixes) ? s.skipPrefixes : [],
+		excludeTitles: Array.isArray(s.excludeTitles) ? s.excludeTitles : [],
+		customRedactions: Array.isArray(s.customRedactions) ? s.customRedactions : [],
+	};
+}
+
+export class SaidTodaySettingTab extends PluginSettingTab {
+	plugin: SaidTodayPlugin;
+
+	constructor(plugin: SaidTodayPlugin) {
+		super(plugin.app, plugin);
+		this.plugin = plugin;
+		this.containerEl.addClass('said-today-settings');
+	}
+
+	getControlValue(key: string): unknown {
+		const value = readPath(this.plugin.settings, key);
+		return LIST_KEYS.has(key) && Array.isArray(value) ? value.join('\n') : value;
+	}
+
+	async setControlValue(key: string, value: unknown): Promise<void> {
+		const settings = this.plugin.settings;
+		if (key.endsWith('.enabled') && value === true && settings.consentVersion < CONSENT_VERSION) {
+			new ConsentModal(this.plugin, key.split('.')[0] as SourceId, () => this.update()).open();
+			return;
+		}
+		if (key === 'runTime') {
+			if (typeof value !== 'string' || !isValidClock(value.trim())) {
+				new Notice('Type a time like 23:30.');
+				return;
+			}
+			value = value.trim();
+		}
+		if (key === 'timeZone' && typeof value === 'string' && value.trim() && !isValidZone(value.trim())) {
+			new Notice(`Unknown time zone "${value.trim()}"; the system zone is used until it is fixed.`);
+		}
+		if (key === 'redact' && value === false) new Notice('Redaction is off: keys, emails and phone numbers will be written exactly as typed.');
+		writePath(settings, key, LIST_KEYS.has(key) ? toLines(value) : value);
+		await this.plugin.saveSettings();
+		if (key.endsWith('.path') || key.endsWith('.enabled') || key === 'redact' || key === 'customRedactions' || key === 'timeZone') this.update();
+	}
+
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const s = this.plugin.settings;
+		const systemZone = resolveZone('');
+		const zone = resolveZone(s.timeZone);
+		const claude = probeClaude(expandHome(s.claude.path));
+		const codex = probeCodex(expandHome(s.codex.path));
+		const chatgpt = probeChatgpt(expandHome(s.chatgpt.path));
+		const found = (exists: boolean, n: number, what: string) => (exists ? `${n} ${what} found.` : 'Folder not found.');
+		const accountOptions: Record<string, string> = { '': chatgpt.accounts.length > 1 ? 'Choose an account…' : 'The only account in the folder' };
+		for (const a of chatgpt.accounts) accountOptions[a] = a;
+		if (s.chatgpt.account && !accountOptions[s.chatgpt.account]) accountOptions[s.chatgpt.account] = `${s.chatgpt.account} (not in the folder now)`;
+		const invalid = parseCustomRules(s.customRedactions).invalid;
+		const daily = dailyNoteConfig(this.app);
+		const dailyDesc = daily.enabled
+			? `Folder "${daily.folder || '/'}", file names "${daily.format}"${daily.template ? `, template "${daily.template}"` : ', no template'}. Change these in Settings → Daily notes.`
+			: 'The Daily notes core plugin is off; notes are created as YYYY-MM-DD.md in the vault root until it is turned on.';
+
+		return [
+			{
+				type: 'group',
+				heading: 'Sources',
+				items: [
+					{ name: SOURCE_LABEL.claude, desc: `${shortenHome(expandHome(s.claude.path))} · ${found(claude.exists, claude.files, 'session logs')}`, control: { type: 'toggle', key: 'claude.enabled' } },
+					{ name: 'Claude Code folder', desc: SOURCE_REASON.claude, control: { type: 'text', key: 'claude.path', placeholder: DEFAULT_PATHS.claude } },
+					{ name: SOURCE_LABEL.codex, desc: `${shortenHome(expandHome(s.codex.path))} · ${found(codex.exists, codex.files, 'session logs')}${codex.compressed ? ` ${codex.compressed} compressed, decoded with ${zstdBackend() === 'node' ? 'the built-in zstd' : 'the bundled decoder'}.` : ''}`, control: { type: 'toggle', key: 'codex.enabled' } },
+					{ name: 'Codex folder', desc: SOURCE_REASON.codex, control: { type: 'text', key: 'codex.path', placeholder: DEFAULT_PATHS.codex } },
+					{ name: SOURCE_LABEL.chatgpt, desc: s.chatgpt.path ? `${shortenHome(expandHome(s.chatgpt.path))} · ${found(chatgpt.exists, chatgpt.exports, 'exports')}` : 'Choose the folder with your exports below.', control: { type: 'toggle', key: 'chatgpt.enabled' } },
+					{ name: 'ChatGPT export folder', desc: SOURCE_REASON.chatgpt, control: { type: 'text', key: 'chatgpt.path', placeholder: '~/Downloads/ChatGPT exports' } },
+					{ name: 'ChatGPT account', desc: 'When exports from several accounts share the folder, only this one is read.', control: { type: 'dropdown', key: 'chatgpt.account', options: accountOptions } },
+					{ name: 'Folders read outside the vault', desc: 'Read-only, on this computer. Nothing is sent anywhere.', render: (setting: Setting) => { setting.addButton(b => b.setButtonText('Review').onClick(() => new ConsentModal(this.plugin, null, () => this.update()).open())); } },
+				],
+			},
+			{
+				type: 'group',
+				heading: 'When',
+				items: [
+					{ name: 'Run at', desc: 'Each day at this time, while Obsidian is open, the day is collected and previewed.', control: { type: 'text', key: 'runTime', placeholder: DEFAULT_SETTINGS.runTime } },
+					{ name: 'Catch up missed days', desc: `When Obsidian was closed at that time, the missed days (up to ${MAX_CATCH_UP_DAYS}) are offered on the next start.`, control: { type: 'toggle', key: 'catchUpMissedDays' } },
+					{ name: 'Preview before writing', desc: 'Shows the entries with redacted parts highlighted and lets you drop any before they are written.', control: { type: 'toggle', key: 'previewBeforeWrite' } },
+					{ name: 'Time zone', desc: `Empty follows the system (${systemZone}). Now using ${zone}.`, control: { type: 'text', key: 'timeZone', placeholder: systemZone } },
+					{ name: 'Day starts at', desc: 'Hours before this belong to the previous day, so a message at 01:00 lands in the evening you wrote it.', control: { type: 'slider', key: 'dayStartHour', min: 0, max: 12, step: 1 } },
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Daily note',
+				items: [
+					{ name: 'Where notes go', desc: dailyDesc },
+					{ name: 'Write under heading', desc: 'Empty adds a "Said today" section at the end. Only the part between the Said Today markers is ever rewritten.', control: { type: 'text', key: 'heading', placeholder: 'Leave empty to append' } },
+					{ name: 'Include what the assistant had just said', desc: 'The end of the reply before each of your messages, shortened to 120 characters.', control: { type: 'toggle', key: 'includeContext' } },
+					{ name: 'Entries a day', desc: '0 for no limit.', control: { type: 'number', key: 'maxPerDay', min: 0, step: 1 } },
+					{ name: 'Characters an entry', desc: 'Longer entries are cut. 0 for no limit.', control: { type: 'number', key: 'maxChars', min: 0, step: 10 } },
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Filters',
+				items: [
+					{ name: 'Skip messages starting with', desc: 'One prefix per line. Reminders, scheduled prompts and tool output are always skipped.', control: { type: 'textarea', key: 'skipPrefixes', placeholder: 'You are a', rows: 3 } },
+					{ name: 'Skip sessions whose title starts with', desc: 'One prefix per line; case does not matter. For sessions someone else drives on your account.', control: { type: 'textarea', key: 'excludeTitles', placeholder: 'Shared', rows: 3 } },
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Redaction',
+				items: [
+					{ name: 'Redact secrets and personal numbers', desc: `${BUILTIN_RULES.map(r => r.label).join(', ')}. Replaced before the preview; the replaced parts are highlighted there.${s.redact ? '' : ' Off: everything is written exactly as typed.'}`, control: { type: 'toggle', key: 'redact' } },
+					{ name: 'Custom patterns', desc: `One regular expression per line, or "pattern => replacement".${invalid.length ? ` Not valid, ignored: ${invalid.join(' · ')}` : ''}`, control: { type: 'textarea', key: 'customRedactions', placeholder: 'ACME-\\d{6} => [ticket]', rows: 3 } },
+				],
+			},
+		];
+	}
+}
