@@ -6,7 +6,10 @@
 
 [中文说明 →](README.zh.md)
 
-<img src="docs/screenshots/daily-note.png" width="900" alt="A daily note with a Said today section: each line has the time, the tool, the session title and the words typed, in quotation brackets">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/daily-note-dark.png">
+  <img src="docs/screenshots/daily-note.png" width="900" alt="A daily note with a Said today section: an overview line, then one foldable callout per conversation, each titled with its name, app and time span, listing the time and the words typed">
+</picture>
 
 </div>
 
@@ -40,11 +43,35 @@ Nothing is sent anywhere: there is no `fetch`, `requestUrl` or `XMLHttpRequest` 
 
 Until it is listed in the community directory: download `main.js`, `manifest.json` and `styles.css` from a release into `<vault>/.obsidian/plugins/said-today/`, reload Obsidian and enable **Said Today**. Obsidian 1.13 or later, desktop only.
 
+## What it writes
+
+One foldable quote callout per conversation, titled with its name, the app and the time span; inside, only the time and your words. When the assistant's last sentence is kept, it sits in italics above the words that answered it, once, even when several messages answered the same reply. Messages typed after midnight say so. Plain Markdown and Obsidian's built-in callouts, no custom CSS, so the note reads the same in any editor and on the phone.
+
+```markdown
+## Said today
+
+*2 apps · 2 conversations · 5 messages*
+
+> [!quote]+ Garden plan · Claude Code · 10:00 – 01:30 (next day)
+> - **10:00** Help me plan the tomato beds
+> - *Claude Code: Sure. Two beds should do. Which varieties?*
+>   **10:02** Cherry and Roma, my key is [key removed]
+> - **10:05** also add basil
+> - **01:30** (next day) what is this plant? [image]
+
+> [!quote]+ Bread starter · ChatGPT · 10:00 – 10:01
+> - **10:00** How do I keep a sourdough starter alive?
+> - *ChatGPT: Feed it daily with equal flour and water.*
+>   **10:01** Can I keep it in the fridge?
+```
+
+Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line then names its app and conversation. Conversations can start folded, the overview line can be turned off, and the quotation marks around your words follow the interface language (「 」 for Chinese, Japanese and Korean, none otherwise) or a fixed choice.
+
 ## Set up
 
 1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Each source shows its folder and how many logs were found there.
 2. **When.** The daily run time (default 23:30, while Obsidian is open), whether to catch up missed days, your time zone (empty follows the system) and when your day starts (default 04:00, so a 01:00 message belongs to the evening you wrote it).
-3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The limit of entries a day and characters an entry, and whether to keep the assistant's last sentence as context.
+3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the overview line, the quotation marks, the limit of entries a day and characters an entry, and whether to keep the assistant's last sentence as context.
 4. **Redaction.** On by default. Add your own patterns, one regular expression per line, optionally `pattern => replacement`.
 
 Run **Said Today: Write today** from the command palette to try it now, or **Write a chosen day** for an earlier date.

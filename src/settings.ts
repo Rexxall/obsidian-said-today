@@ -4,6 +4,7 @@ import { dailyNoteConfig } from './dailyNote';
 import { isValidClock, isValidZone, resolveZone } from './days';
 import type SaidTodayPlugin from './main';
 import { BUILTIN_RULES, parseCustomRules } from './redact';
+import { Layout, QuoteStyle } from './render';
 import { probeChatgpt } from './sources/chatgpt';
 import { probeClaude } from './sources/claude';
 import { probeCodex } from './sources/codex';
@@ -30,6 +31,10 @@ export interface SaidTodaySettings {
 	previewBeforeWrite: boolean;
 	catchUpMissedDays: boolean;
 	heading: string;
+	layout: Layout;
+	foldConversations: boolean;
+	overviewLine: boolean;
+	quotes: QuoteStyle;
 	includeContext: boolean;
 	maxPerDay: number;
 	maxChars: number;
@@ -60,6 +65,10 @@ export const DEFAULT_SETTINGS: SaidTodaySettings = {
 	previewBeforeWrite: true,
 	catchUpMissedDays: true,
 	heading: '',
+	layout: 'grouped',
+	foldConversations: false,
+	overviewLine: true,
+	quotes: 'auto',
 	includeContext: true,
 	maxPerDay: 80,
 	maxChars: 400,
@@ -102,6 +111,8 @@ export function mergeSettings(stored: unknown): SaidTodaySettings {
 		skipPrefixes: Array.isArray(s.skipPrefixes) ? s.skipPrefixes : [],
 		excludeTitles: Array.isArray(s.excludeTitles) ? s.excludeTitles : [],
 		customRedactions: Array.isArray(s.customRedactions) ? s.customRedactions : [],
+		layout: s.layout === 'timeline' ? 'timeline' : 'grouped',
+		quotes: s.quotes === 'none' || s.quotes === 'corner' || s.quotes === 'curly' ? s.quotes : 'auto',
 	};
 }
 
@@ -190,7 +201,11 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 				items: [
 					{ name: 'Where notes go', desc: dailyDesc },
 					{ name: 'Write under heading', desc: 'Empty adds a "Said today" section at the end. Only the part between the Said Today markers is ever rewritten.', control: { type: 'text', key: 'heading', placeholder: 'Leave empty to append' } },
-					{ name: 'Include what the assistant had just said', desc: 'The end of the reply before each of your messages, shortened to 120 characters.', control: { type: 'toggle', key: 'includeContext' } },
+					{ name: 'Layout', desc: 'By conversation: one foldable callout per conversation, titled with its name, app and time span. Timeline: one flat list in time order, each line naming its app and conversation.', control: { type: 'dropdown', key: 'layout', options: { grouped: 'By conversation', timeline: 'Timeline' } } },
+					{ name: 'Start conversations folded', desc: 'Only the titles show until you open one. Applies to the layout by conversation.', control: { type: 'toggle', key: 'foldConversations' } },
+					{ name: 'Overview line', desc: 'Counts apps, conversations and messages at the top of the section.', control: { type: 'toggle', key: 'overviewLine' } },
+					{ name: 'Quotation marks around your words', desc: 'Auto uses 「 」 for Chinese, Japanese and Korean interfaces and none otherwise.', control: { type: 'dropdown', key: 'quotes', options: { auto: 'Auto', none: 'None', corner: '「 」', curly: '“ ”' } } },
+					{ name: 'Include what the assistant had just said', desc: 'The end of the reply before each of your messages, shortened to 120 characters, placed above the words that answered it.', control: { type: 'toggle', key: 'includeContext' } },
 					{ name: 'Entries a day', desc: '0 for no limit.', control: { type: 'number', key: 'maxPerDay', min: 0, step: 1 } },
 					{ name: 'Characters an entry', desc: 'Longer entries are cut. 0 for no limit.', control: { type: 'number', key: 'maxChars', min: 0, step: 10 } },
 				],

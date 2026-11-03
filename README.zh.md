@@ -6,7 +6,10 @@
 
 [English →](README.md)
 
-<img src="docs/screenshots/daily-note.png" width="900" alt="日记里的 Said today 一段：每行是时间、工具、会话标题和你打的原话，原话用「」包住">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/daily-note-dark.png">
+  <img src="docs/screenshots/daily-note.png" width="900" alt="日记里的 Said today 一段：一行总览，然后每段对话一个可折叠的 callout，标题是对话名、应用和时间段，里面是时间和你打的原话">
+</picture>
 
 </div>
 
@@ -40,11 +43,35 @@
 
 上架前：从 release 下载 `main.js`、`manifest.json`、`styles.css` 放进 `<库>/.obsidian/plugins/said-today/`，重载 Obsidian，启用 **Said Today**。需要 Obsidian 1.13 以上，仅电脑端。
 
+## 写成什么样
+
+每段对话一个可折叠的引用 callout，标题是对话名、应用和时间段；里面每行只有时间和你的原话。开着“带 AI 刚说的那句”时，那句用斜体放在你回答它的那句上面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。只用普通 Markdown 和 Obsidian 自带的 callout，不靠自定义 CSS，换个编辑器、在手机上看都一样。
+
+```markdown
+## Said today
+
+*2 apps · 2 conversations · 5 messages*
+
+> [!quote]+ Garden plan · Claude Code · 10:00 – 01:30 (next day)
+> - **10:00** Help me plan the tomato beds
+> - *Claude Code: Sure. Two beds should do. Which varieties?*
+>   **10:02** Cherry and Roma, my key is [key removed]
+> - **10:05** also add basil
+> - **01:30** (next day) what is this plant? [image]
+
+> [!quote]+ Bread starter · ChatGPT · 10:00 – 10:01
+> - **10:00** How do I keep a sourdough starter alive?
+> - *ChatGPT: Feed it daily with equal flour and water.*
+>   **10:01** Can I keep it in the fridge?
+```
+
+更想要一条按时间平铺的清单？把 **Layout** 切到 *Timeline*，每行会写上应用和对话名。对话可以默认折叠，总览行可以关，原话外面的引号跟界面语言走（中文、日文、韩文用「 」，其他不加），也可以固定选一种。
+
 ## 设置
 
 1. **设置 → Said Today → Sources。** 打开 Claude Code、Codex 或 ChatGPT。第一次打开任一开关会弹出“读取库外哪些文件夹”的页面，勾选你允许的。每个来源下面显示它的文件夹和找到多少个日志。
 2. **When。** 每天几点跑（默认 23:30，Obsidian 开着时）、要不要补漏跑的日子、时区（空着跟系统）、一天从几点开始（默认 04:00，所以凌晨 1 点说的话算前一天晚上）。
-3. **Daily note。** 文件夹、日期格式、模板都取自自带的 **Daily notes** 核心插件。可以指定写在哪个标题下，不指定就在文末加一节 `## Said today`。还有每天最多几条、每条最长多少字、要不要带 AI 刚说的那句。
+3. **Daily note。** 文件夹、日期格式、模板都取自自带的 **Daily notes** 核心插件。可以指定写在哪个标题下，不指定就在文末加一节 `## Said today`。还有版式（按对话或按时间）、对话是否默认折叠、总览行、引号、每天最多几条、每条最长多少字、要不要带 AI 刚说的那句。
 4. **Redaction。** 默认开。可以加自己的规则，一行一个正则，也可以写成 `pattern => replacement`。
 
 命令面板里运行 **Said Today: Write today** 立刻试一次，或用 **Write a chosen day** 写更早的某天。

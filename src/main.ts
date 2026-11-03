@@ -1,11 +1,11 @@
-import { Notice, Plugin } from 'obsidian';
+import { Notice, Plugin, getLanguage } from 'obsidian';
 import { collectDays } from './collect';
 import { ConsentModal } from './consentModal';
 import { dailyNoteConfig, ensureDailyNote } from './dailyNote';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal } from './previewModal';
-import { applyBlock, renderBlock } from './render';
+import { RenderOptions, applyBlock, renderBlock, resolveQuotes } from './render';
 import { Scheduler } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings } from './settings';
 import { FileCache, FileRecord } from './sources/cache';
@@ -108,13 +108,19 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 	}
 
+	/** Layout choices from the settings; the quotation marks follow the interface language when set to auto. */
+	renderOptions(ownHeading: string): RenderOptions {
+		const s = this.settings;
+		return { ownHeading, includeContext: s.includeContext, maxPerDay: s.maxPerDay, layout: s.layout, folded: s.foldConversations, overview: s.overviewLine, quotes: resolveQuotes(s.quotes, getLanguage()) };
+	}
+
 	async writeDrafts(drafts: DayDraft[]): Promise<void> {
 		const cfg = dailyNoteConfig(this.app);
 		const heading = this.settings.heading.trim();
 		const written: string[] = [];
 		for (const draft of drafts) {
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
-			const block = renderBlock(draft, { ownHeading: heading ? '' : '## Said today', includeContext: this.settings.includeContext, maxPerDay: this.settings.maxPerDay });
+			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
 			await this.app.vault.process(file, text => applyBlock(text, block, heading));
 			written.push(file.path);
 			if (draft.day > this.progress.lastWrittenDay) this.progress.lastWrittenDay = draft.day;

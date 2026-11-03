@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { END_MARK, START_MARK, applyBlock, parseHeading, renderBlock, showContext } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, conversationTitle, groupByConversation, overviewLine, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
 import { DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
 const draft = (over: Partial<DayDraft> = {}): DayDraft => ({ day: '2026-03-10', entries: [], reports: [{ source: 'claude', status: 'ok', files: 1, entries: 1 }], omitted: 0, ...over });
+const timeline = (over: Partial<RenderOptions> = {}): RenderOptions => ({ ownHeading: '', includeContext: true, maxPerDay: 0, layout: 'timeline', folded: false, overview: false, quotes: ['「', '」'], ...over });
+const grouped = (over: Partial<RenderOptions> = {}): RenderOptions => ({ ...timeline(), layout: 'grouped', overview: true, quotes: ['', ''], ...over });
 
 test('the block lists entries, context, the overflow and the sources not read', () => {
 	const block = renderBlock(draft({
 		entries: [entry({ shown: 'Help me plan', contextShown: 'Which varieties?' }), entry({ source: 'codex', time: '11:01', sessionTitle: 'garden', shown: 'Write a schedule' })],
 		reports: [{ source: 'claude', status: 'ok', files: 1, entries: 2 }, { source: 'codex', status: 'missing', files: 0, entries: 0 }, { source: 'chatgpt', status: 'empty', files: 1, entries: 0, detail: 'nothing for this day' }],
 		omitted: 3,
-	}), { ownHeading: '## Said today', includeContext: true, maxPerDay: 2 });
+	}), timeline({ ownHeading: '## Said today', maxPerDay: 2 }));
 	assert.equal(block, [
 		START_MARK,
 		'## Said today',
@@ -19,13 +21,67 @@ test('the block lists entries, context, the overflow and the sources not read', 
 		'- *Claude Code said: Which varieties?*',
 		'- **10:00** · Claude Code · Garden plan — 「Help me plan」',
 		'- **11:01** · Codex · garden — 「Write a schedule」',
-		'- *…and 3 more not shown (limit 2 a day).*',
+		'',
+		'*…and 3 more not shown (limit 2 a day).*',
 		'',
 		'*Not read: Codex (folder not found); ChatGPT (nothing for this day).*',
 		END_MARK,
 	].join('\n'));
-	const empty = renderBlock(draft(), { ownHeading: '', includeContext: false, maxPerDay: 0 });
+	const empty = renderBlock(draft(), timeline({ includeContext: false }));
 	assert.ok(empty.includes('*Nothing you said was found for this day.*'));
+	const emptyGrouped = renderBlock(draft(), grouped());
+	assert.equal(emptyGrouped, `${START_MARK}\n*Nothing you said was found for this day.*\n${END_MARK}`);
+});
+
+test('grouped: one quote callout per conversation, in the order first spoken to, with an overview line', () => {
+	const entries = [
+		entry({ time: '10:00', shown: 'Help me plan the tomato beds' }),
+		entry({ time: '10:00', source: 'chatgpt', sessionId: 'c', sessionTitle: 'Bread starter', shown: 'How do I keep a starter alive?' }),
+		entry({ time: '10:01', source: 'chatgpt', sessionId: 'c', sessionTitle: 'Bread starter', shown: 'Can I keep it in the fridge?', contextShown: 'Feed it daily.' }),
+		entry({ time: '10:02', shown: 'Cherry and Roma', contextShown: 'Sure. Two beds should do.' }),
+		entry({ time: '10:05', shown: 'also add basil', contextShown: 'Sure. Two beds should do.' }),
+		entry({ time: '12:00', sessionId: 'u', sessionTitle: '', shown: 'A session with no title' }),
+		entry({ time: '01:30', shown: 'what is this plant? [image]', nextDay: true, contextShown: 'Sure. Two beds should do.' }),
+	];
+	const block = renderBlock(draft({ entries, reports: [{ source: 'claude', status: 'ok', files: 1, entries: 5 }, { source: 'codex', status: 'empty', files: 2, entries: 0, detail: 'nothing for this day' }] }), grouped({ ownHeading: '## Said today' }));
+	assert.equal(block, [
+		START_MARK,
+		'## Said today',
+		'',
+		'*2 apps · 3 conversations · 7 messages*',
+		'',
+		'> [!quote]+ Garden plan · Claude Code · 10:00 – 01:30 (next day)',
+		'> - **10:00** Help me plan the tomato beds',
+		'> - *Claude Code: Sure. Two beds should do.*',
+		'>   **10:02** Cherry and Roma',
+		'> - **10:05** also add basil',
+		'> - **01:30** (next day) what is this plant? [image]',
+		'',
+		'> [!quote]+ Bread starter · ChatGPT · 10:00 – 10:01',
+		'> - **10:00** How do I keep a starter alive?',
+		'> - *ChatGPT: Feed it daily.*',
+		'>   **10:01** Can I keep it in the fridge?',
+		'',
+		'> [!quote]+ Untitled · Claude Code · 12:00',
+		'> - **12:00** A session with no title',
+		'',
+		'*Not read: Codex (nothing for this day).*',
+		END_MARK,
+	].join('\n'));
+	const folded = renderBlock(draft({ entries: entries.slice(0, 1) }), grouped({ folded: true, overview: false, quotes: ['“', '”'], includeContext: false }));
+	assert.equal(folded, `${START_MARK}\n> [!quote]- Garden plan · Claude Code · 10:00\n> - **10:00** “Help me plan the tomato beds”\n${END_MARK}`);
+	assert.equal(overviewLine(entries.slice(0, 1)), '*1 app · 1 conversation · 1 message*');
+	assert.deepEqual(groupByConversation(entries).map(c => c.entries.length), [4, 2, 1]);
+	assert.equal(conversationTitle({ source: 'codex', sessionId: 'x', title: 'garden', entries: [entry({ time: '11:00', source: 'codex' }), entry({ time: '11:00', source: 'codex' })] }), 'garden · Codex · 11:00');
+});
+
+test('quotation marks follow the interface language when set to auto', () => {
+	assert.deepEqual(resolveQuotes('auto', 'en'), ['', '']);
+	assert.deepEqual(resolveQuotes('auto', 'ja'), ['「', '」']);
+	assert.deepEqual(resolveQuotes('auto', 'zh-TW'), ['「', '」']);
+	assert.deepEqual(resolveQuotes('none', 'ja'), ['', '']);
+	assert.deepEqual(resolveQuotes('curly', 'ja'), ['“', '”']);
+	assert.deepEqual(resolveQuotes('corner', 'en'), ['「', '」']);
 });
 
 test('the assistant line comes before the words that answered it, once per run of replies', () => {
@@ -38,7 +94,7 @@ test('the assistant line comes before the words that answered it, once per run o
 		entry({ time: '10:05', source: 'codex', sessionId: 'x', sessionTitle: 'Bread', shown: 'same words elsewhere', contextShown: 'Roma ripens later.' }),
 	];
 	assert.deepEqual(entries.map((_, i) => showContext(entries, i)), [true, false, true, false, true, false]);
-	const block = renderBlock(draft({ entries }), { ownHeading: '', includeContext: true, maxPerDay: 0 });
+	const block = renderBlock(draft({ entries }), timeline());
 	assert.deepEqual(block.split('\n').slice(1, -1), [
 		'- *Claude Code said: Two beds should do.*',
 		'- **10:00** · Claude Code · Garden plan — 「first」',
@@ -50,12 +106,12 @@ test('the assistant line comes before the words that answered it, once per run o
 		'- **10:04** · Claude Code · Garden plan — 「fourth」',
 		'- **10:05** · Codex · Bread — 「same words elsewhere」',
 	]);
-	const silent = renderBlock(draft({ entries }), { ownHeading: '', includeContext: false, maxPerDay: 0 });
+	const silent = renderBlock(draft({ entries }), timeline({ includeContext: false }));
 	assert.ok(!silent.includes(' said: '));
 });
 
 test('words typed after midnight carry a next-day mark', () => {
-	const block = renderBlock(draft({ entries: [entry({ time: '23:50', shown: 'late' }), entry({ time: '01:30', shown: 'later still', nextDay: true })] }), { ownHeading: '', includeContext: true, maxPerDay: 0 });
+	const block = renderBlock(draft({ entries: [entry({ time: '23:50', shown: 'late' }), entry({ time: '01:30', shown: 'later still', nextDay: true })] }), timeline());
 	assert.deepEqual(block.split('\n').slice(1, -1), [
 		'- **23:50** · Claude Code · Garden plan — 「late」',
 		'- **01:30** (next day) · Claude Code · Garden plan — 「later still」',
