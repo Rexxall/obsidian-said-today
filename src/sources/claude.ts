@@ -2,7 +2,7 @@ import { IMAGE_NOTE, assistantContext, cleanUserText } from '../clean';
 import { clockTime, dayRange, diaryDay, parseIso } from '../days';
 import { ParseContext, SourceReport, Utterance } from '../types';
 import { FileCache, NO_CACHE, unchangedAndIrrelevant } from './cache';
-import { homeDir, isDirectory, listDir, path, readLines, statOrNull } from './fsutil';
+import { homeDir, isDirectory, listDir, path, readLines, statOrNull, yieldToUi } from './fsutil';
 
 interface ContentPart { type?: string; text?: string }
 interface ClaudeRecord {
@@ -146,6 +146,7 @@ export async function readClaude(root: string, ctx: ParseContext, cache: FileCac
 			if (stat.mtime < earliest) continue;
 			if (unchangedAndIrrelevant(cache.get(file), stat.mtime, stat.size, ctx.days)) continue;
 			files++;
+			await yieldToUi();
 			try {
 				const parsed = await parseClaudeLines(readLines(file), { sessionId: name.replace(/\.jsonl$/, ''), projectLabel: projectLabel(project) }, ctx);
 				utterances.push(...parsed.utterances);

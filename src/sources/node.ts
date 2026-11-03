@@ -46,11 +46,13 @@ export interface Path {
 
 export interface Zlib {
 	inflateRawSync(input: Uint8Array): Uint8Array;
-	zstdDecompressSync?: (input: Uint8Array) => Uint8Array;
+	zstdDecompressSync?: (input: Uint8Array, options?: { finishFlush?: number }) => Uint8Array;
+	constants?: { ZSTD_e_continue?: number };
 }
 
 export interface Fzstd {
 	decompress(input: Uint8Array): Uint8Array;
+	Decompress: new (onData: (chunk: Uint8Array, final: boolean) => void) => { push(chunk: Uint8Array, final?: boolean): void };
 }
 
 export const fs = fsModule as unknown as Fs;

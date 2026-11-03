@@ -51,6 +51,24 @@ export function readFileText(p: string): string {
 	return fs.readFileSync(p, 'utf8');
 }
 
+/** The first `length` bytes of a file. */
+export function readFilePrefix(p: string, length: number): Uint8Array {
+	const fd = fs.openSync(p, 'r');
+	try {
+		const buf = new Uint8Array(length);
+		const n = fs.readSync(fd, buf, 0, length, 0);
+		return buf.subarray(0, n);
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+/** Lets the window paint between files; setImmediate is not throttled when the window is hidden. */
+export function yieldToUi(): Promise<void> {
+	const w = window as unknown as { setImmediate?: (cb: () => void) => void };
+	return new Promise(resolve => { if (w.setImmediate) w.setImmediate(resolve); else window.setTimeout(resolve, 0); });
+}
+
 export function bytesToText(bytes: Uint8Array): string {
 	return new TextDecoder('utf-8').decode(bytes);
 }

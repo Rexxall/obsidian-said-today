@@ -23,7 +23,7 @@ try {
 		define: { 'process.env.FIXTURES': JSON.stringify(path.join(root, 'tests/fixtures')) },
 		alias: { obsidian: path.join(root, 'tests/shims/obsidian.ts') },
 	});
-	const result = spawnSync(process.execPath, ['--test', ...testNames.map(name => path.join(outDir, `${name}.test.cjs`))], { stdio: 'inherit' });
+	const result = spawnSync(process.execPath, ['--import', path.join(root, 'tests/shims/window.mjs'), '--test', ...testNames.map(name => path.join(outDir, `${name}.test.cjs`))], { stdio: 'inherit' });
 	if (result.error) throw result.error;
 	process.exitCode = result.status ?? 1;
 } finally {

@@ -2,8 +2,8 @@ import { IMAGE_NOTE, assistantContext, cleanUserText } from '../clean';
 import { addDays, clockTime, diaryDay, parseIso } from '../days';
 import { ParseContext, SourceReport, Utterance } from '../types';
 import { FileCache, NO_CACHE, unchangedAndIrrelevant } from './cache';
-import { isDirectory, listDir, path, readFileBytes, readFileText, statOrNull } from './fsutil';
-import { zstdDecompressText } from './zstd';
+import { bytesToText, isDirectory, listDir, path, readFileBytes, readFilePrefix, readFileText, statOrNull, yieldToUi } from './fsutil';
+import { PEEK_BYTES, zstdDecompressText, zstdPeekText } from './zstd';
 
 /** Sessions are filed by start date; a long one can run on for days. */
 export const CODEX_LOOKBACK_DAYS = 14;
@@ -22,6 +22,30 @@ export interface ParsedCodex {
 	daysInFile: Set<string>;
 }
 
+export interface CodexMeta { accepted: boolean; id: string; title: string }
+
+/** Reads the first line of a rollout log. Only threads the user opened are accepted. */
+export function codexMeta(firstLine: string): CodexMeta | null {
+	try {
+		const meta = JSON.parse(firstLine) as CodexLine;
+		if (!meta || typeof meta !== 'object') return null;
+		if (meta.type !== 'session_meta') return { accepted: true, id: '', title: '' };
+		const p = meta.payload ?? {};
+		if (p.thread_source && p.thread_source !== 'user') return { accepted: false, id: '', title: '' };
+		return { accepted: true, id: typeof p.id === 'string' ? p.id : '', title: typeof p.cwd === 'string' && p.cwd ? path.basename(p.cwd) : '' };
+	} catch {
+		return null;
+	}
+}
+
+/** The first line of a log without reading or decoding the whole file; null when it cannot be told from the start. */
+export function peekFirstLine(file: string): string | null {
+	const head = file.endsWith('.zst') ? zstdPeekText(readFilePrefix(file, PEEK_BYTES)) : bytesToText(readFilePrefix(file, 65_536));
+	if (head === null) return null;
+	const newline = head.indexOf('\n');
+	return newline === -1 ? null : head.slice(0, newline);
+}
+
 const ROLE_MARKERS = ['"role":"user"', '"role": "user"', '"role":"assistant"', '"role": "assistant"'];
 
 function joinText(content: CodexContent[] | undefined, type: string): string {
@@ -37,18 +61,10 @@ export function parseCodexText(text: string, fileLabel: string, ctx: ParseContex
 	let sessionId = fileLabel;
 	let title = 'Codex';
 	const firstLine = lines.find(l => l.trim());
-	if (!firstLine) return { accepted: false, utterances, daysInFile };
-	try {
-		const meta = JSON.parse(firstLine) as CodexLine;
-		if (meta.type === 'session_meta') {
-			const p = meta.payload ?? {};
-			if (p.thread_source && p.thread_source !== 'user') return { accepted: false, utterances, daysInFile };
-			if (typeof p.id === 'string' && p.id) sessionId = p.id;
-			if (typeof p.cwd === 'string' && p.cwd) title = path.basename(p.cwd) || title;
-		}
-	} catch {
-		return { accepted: false, utterances, daysInFile };
-	}
+	const meta = firstLine ? codexMeta(firstLine) : null;
+	if (!meta || !meta.accepted) return { accepted: false, utterances, daysInFile };
+	if (meta.id) sessionId = meta.id;
+	if (meta.title) title = meta.title;
 	let lastAssistant = '';
 	for (const line of lines) {
 		if (!ROLE_MARKERS.some(m => line.includes(m))) continue;
@@ -127,7 +143,7 @@ export function probeCodex(root: string): CodexProbe {
 	return { exists: true, files, compressed };
 }
 
-export function readCodex(root: string, ctx: ParseContext, cache: FileCache = NO_CACHE): { utterances: Utterance[]; report: SourceReport } {
+export async function readCodex(root: string, ctx: ParseContext, cache: FileCache = NO_CACHE): Promise<{ utterances: Utterance[]; report: SourceReport }> {
 	if (!isDirectory(path.join(root, 'sessions')) && !isDirectory(path.join(root, 'archived_sessions'))) {
 		return { utterances: [], report: { source: 'codex', status: 'missing', files: 0, entries: 0 } };
 	}
@@ -139,7 +155,15 @@ export function readCodex(root: string, ctx: ParseContext, cache: FileCache = NO
 		if (!stat) continue;
 		if (unchangedAndIrrelevant(cache.get(file), stat.mtime, stat.size, ctx.days)) continue;
 		files++;
+		await yieldToUi();
 		try {
+			// Most threads are reviews or sub-agents: settle that from the first line before decoding the whole file.
+			const first = peekFirstLine(file);
+			const meta = first === null ? null : codexMeta(first);
+			if (meta && !meta.accepted) {
+				cache.set(file, { mtime: stat.mtime, size: stat.size, days: [] });
+				continue;
+			}
 			const parsed = parseCodexText(readCodexFile(file), path.basename(file).replace(/\.jsonl(\.zst)?$/, ''), ctx);
 			utterances.push(...parsed.utterances);
 			cache.set(file, { mtime: stat.mtime, size: stat.size, days: Array.from(parsed.daysInFile) });

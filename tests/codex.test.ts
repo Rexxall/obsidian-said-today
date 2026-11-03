@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import { mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { codexCandidateFiles, parseCodexText, probeCodex, readCodex, readCodexFile } from '../src/sources/codex';
+import * as zlib from 'node:zlib';
+import { codexCandidateFiles, codexMeta, parseCodexText, peekFirstLine, probeCodex, readCodex, readCodexFile } from '../src/sources/codex';
 import { readFileBytes, readFileText } from '../src/sources/fsutil';
-import { zstdBackend, zstdDecompressText } from '../src/sources/zstd';
+import { zstdBackend, zstdDecompressText, zstdPeekText } from '../src/sources/zstd';
 import { ParseContext } from '../src/types';
 
 const fixtures = process.env.FIXTURES as string;
@@ -37,7 +38,33 @@ test('.zst logs decode to the same text with the bundled decoder and, when prese
 	assert.equal(readCodexFile(path.join(fixtures, 'codex/rollout-user.jsonl.zst')), plain);
 });
 
-test('candidate files cover the day and the look-back window, in sessions and archived_sessions', () => {
+test('the first line is read from a prefix, compressed or not', () => {
+	const plain = peekFirstLine(path.join(fixtures, 'codex/rollout-user.jsonl'));
+	const packed = peekFirstLine(path.join(fixtures, 'codex/rollout-user.jsonl.zst'));
+	assert.equal(plain, packed);
+	assert.deepEqual(codexMeta(plain as string), { accepted: true, id: 'sess-0001', title: 'garden' });
+	assert.equal(codexMeta(peekFirstLine(path.join(fixtures, 'codex/rollout-review.jsonl')) as string)?.accepted, false);
+	assert.equal(codexMeta('not json'), null);
+	assert.deepEqual(codexMeta('{"id":"old","timestamp":"2025-01-01T00:00:00Z"}'), { accepted: true, id: '', title: '' });
+	const bytes = readFileBytes(path.join(fixtures, 'codex/rollout-user.jsonl.zst'));
+	// A prefix as long as the file decodes it all; a prefix shorter than the first block yields nothing useful, never an error.
+	assert.equal(zstdPeekText(bytes, bytes.length, 'fzstd'), readFileText(path.join(fixtures, 'codex/rollout-user.jsonl')));
+	assert.ok(zstdPeekText(bytes, 64, 'fzstd') === null || typeof zstdPeekText(bytes, 64, 'fzstd') === 'string');
+	// A log large enough for several blocks: the first block comes back from a 64 KiB prefix with both decoders.
+	const z = zlib as unknown as { zstdCompressSync?: (b: Uint8Array) => Uint8Array };
+	if (z.zstdCompressSync) {
+		const first = JSON.stringify({ type: 'session_meta', payload: { thread_source: 'user', id: 'big' } });
+		const lines = Array.from({ length: 20000 }, (_, i) => JSON.stringify({ type: 'event_msg', payload: { n: i, text: Math.random().toString(36).repeat(3) } }));
+		const big = z.zstdCompressSync(new TextEncoder().encode(`${first}\n${lines.join('\n')}\n`));
+		assert.ok(big.length > 65_536);
+		for (const backend of ['fzstd', 'node'] as const) {
+			const head = zstdPeekText(big, 65_536, backend);
+			assert.ok(head && head.startsWith(first) && head.length < 1_200_000, backend);
+		}
+	}
+});
+
+test('candidate files cover the day and the look-back window, in sessions and archived_sessions', async () => {
 	const root = mkdtempSync(path.join(tmpdir(), 'said-today-codex-'));
 	try {
 		const put = (day: string, name: string, src: string) => {
@@ -55,12 +82,12 @@ test('candidate files cover the day and the look-back window, in sessions and ar
 		assert.deepEqual(files, ['rollout-2026-03-01T09-00-00-b.jsonl', 'rollout-2026-03-05T10-00-00-e.jsonl', 'rollout-2026-03-10T11-00-00-a.jsonl.zst', 'rollout-2026-03-10T12-00-00-d.jsonl']);
 		const probe = probeCodex(root);
 		assert.deepEqual(probe, { exists: true, files: 4, compressed: 1 });
-		const read = readCodex(root, ctx(['2026-03-10']));
+		const read = await readCodex(root, ctx(['2026-03-10']));
 		assert.equal(read.report.status, 'ok');
 		assert.equal(read.report.files, 4);
 		// Three copies of the same thread, the review thread rejected: the duplicates are left for dedupe.
 		assert.equal(read.utterances.length, 6);
-		assert.equal(readCodex(path.join(root, 'nothing'), ctx(['2026-03-10'])).report.status, 'missing');
+		assert.equal((await readCodex(path.join(root, 'nothing'), ctx(['2026-03-10']))).report.status, 'missing');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

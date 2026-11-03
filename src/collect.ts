@@ -81,7 +81,7 @@ export async function collectDays(days: string[], settings: CollectSettings, cac
 async function readSource(source: SourceId, settings: CollectSettings, ctx: ParseContext, cache: FileCache): Promise<{ utterances: Utterance[]; report: SourceReport }> {
 	try {
 		if (source === 'claude') return await readClaude(expandHome(settings.claude.path), ctx, cache);
-		if (source === 'codex') return readCodex(expandHome(settings.codex.path), ctx, cache);
+		if (source === 'codex') return await readCodex(expandHome(settings.codex.path), ctx, cache);
 		return readChatgpt(expandHome(settings.chatgpt.path), settings.chatgpt.account, ctx);
 	} catch (error) {
 		return { utterances: [], report: { source, status: 'error', files: 0, entries: 0, detail: error instanceof Error ? error.message : String(error) } };
