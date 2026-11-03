@@ -71,6 +71,8 @@ Run **Said Today: Write today** from the command palette to try it now, or **Wri
 
 **Why is a day missing, or an entry I expected?** The day ran? Said Today runs only while Obsidian is open at the run time, and catches up at most 7 days on the next start; use **Write a chosen day** for older ones. The message may have been filtered: anything starting with `<`, a system reminder, a scheduled prompt, a continuation summary or a message in a sub-agent is not yours. Codex threads not opened by you (reviews, sub-agents) are skipped on purpose.
 
+**Why is a run for an older day slow?** A Claude Code log can only be skipped when it was last changed before that day began, so writing a day from last week means reading every log touched since then. The first run does that once; afterwards the plugin remembers which days each unchanged file covers and skips it. Today's run reads only the logs that changed today. While the Obsidian window is hidden behind other windows, the system slows the plugin down as well; it still finishes.
+
 **Can I keep the original text of a redacted entry?** No; the plugin never stores message text, and the daily note is the only output. Turn redaction off in settings before a run if you really want the raw text, and a warning stays on the preview.
 
 **Will it change the rest of my daily note?** No. Only the span between the two markers is written. If you delete the markers, the next run appends a fresh section instead of editing anything else.
