@@ -25,6 +25,8 @@ interface Store {
 
 const DEFAULT_PROGRESS: Progress = { lastScheduledDay: '', lastWrittenDay: '', files: {} };
 const FILE_CACHE_LIMIT = 4000;
+/** The catch-up reads logs, so it waits this long after the layout is ready; startup itself reads nothing. */
+export const STARTUP_DELAY_MS = 3_000;
 
 export default class SaidTodayPlugin extends Plugin {
 	settings: SaidTodaySettings = { ...DEFAULT_SETTINGS };
@@ -39,7 +41,7 @@ export default class SaidTodayPlugin extends Plugin {
 		this.addCommand({ id: 'review-folders', name: 'Review folders read outside the vault', callback: () => new ConsentModal(this, null, () => undefined).open() });
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
 		this.app.workspace.onLayoutReady(() => {
-			void this.scheduler.start().then(() => this.scheduler.check());
+			window.setTimeout(() => void this.scheduler.start().then(() => this.scheduler.check()), STARTUP_DELAY_MS);
 		});
 	}
 

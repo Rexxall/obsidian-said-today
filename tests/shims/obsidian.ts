@@ -6,3 +6,41 @@ export function normalizePath(p: string): string {
 	return p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+|\/+$/g, '');
 }
 export class TFile {}
+export type App = unknown;
+export type SettingDefinitionItem = unknown;
+export function getLanguage(): string { return 'en'; }
+export function setIcon(): void { /* no icons in Node */ }
+export class Notice { constructor(public message = '') {} hide(): void { /* nothing shown */ } }
+export class Setting {
+	constructor(public containerEl: unknown) {}
+	setClass(): this { return this; }
+	addButton(): this { return this; }
+	addToggle(): this { return this; }
+}
+export class Modal {
+	app: unknown;
+	modalEl = { addClass(): void { /* no DOM */ } };
+	contentEl = { empty(): void { /* no DOM */ }, addClass(): void { /* no DOM */ } };
+	constructor(app: unknown) { this.app = app; }
+	open(): void { /* no DOM */ }
+	close(): void { /* no DOM */ }
+	setTitle(): void { /* no DOM */ }
+}
+export class PluginSettingTab {
+	containerEl = { addClass(): void { /* no DOM */ } };
+	constructor(public app: unknown, public plugin: unknown) {}
+}
+/** The shape `Plugin` offers to `onload`; what each call received is kept for the tests to inspect. */
+export class Plugin {
+	manifest: unknown;
+	commands: Array<{ id: string; name: string }> = [];
+	intervals: number[] = [];
+	settingTabs: unknown[] = [];
+	stored: unknown = null;
+	constructor(public app: unknown, manifest: unknown = {}) { this.manifest = manifest; }
+	addSettingTab(tab: unknown): void { this.settingTabs.push(tab); }
+	addCommand(command: { id: string; name: string }): void { this.commands.push(command); }
+	registerInterval(id: number): number { window.clearInterval(id); this.intervals.push(id); return id; }
+	loadData(): Promise<unknown> { return Promise.resolve(this.stored); }
+	saveData(data: unknown): Promise<void> { this.stored = data; return Promise.resolve(); }
+}
