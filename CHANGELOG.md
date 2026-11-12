@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Highlights by default: ten messages a day that note something down, settle something, say what you like or dislike, or ask a real question, picked by fixed word rules in English, Chinese and Japanese (no AI), at most three from one conversation. Bare replies, links, pasted text and commands are left out. The overview line counts all the day's messages; *Everything* keeps the old full list. Extra "go on" replies can be added in settings.
+- Codex threads run with `codex exec` (scripts and other agents handing Codex a brief) are no longer taken for your own words.
 - Much less work per run: tool output and long internal records are recognised from their first two kilobytes and never parsed, only the day's own lines reach `JSON.parse`, screenshots are dropped before parsing while the words beside them stay, long Claude Code logs are entered near the day's start by a binary search instead of read from the top, and Codex `.zst` logs are decompressed as a stream, line by line.
 
 ## 0.1.0

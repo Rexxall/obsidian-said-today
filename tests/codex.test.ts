@@ -24,6 +24,11 @@ test('a user-opened Codex thread: request text only, wrapper stripped, context k
 	assert.deepEqual(Array.from(parsed.daysInFile).sort(), ['2026-03-10', '2026-03-11']);
 });
 
+test('codex exec runs are not the user\'s own threads', () => {
+	assert.equal(codexMeta('{"type":"session_meta","payload":{"id":"x","originator":"codex_exec","source":"exec","thread_source":"user"}}')?.accepted, false);
+	assert.equal(codexMeta('{"type":"session_meta","payload":{"id":"x","originator":"Codex Desktop","source":"vscode","thread_source":"user"}}')?.accepted, true);
+});
+
 test('threads Codex started itself are rejected', () => {
 	const parsed = parseCodexText(readFileText(path.join(fixtures, 'codex/rollout-review.jsonl')), 'r', ctx(['2026-03-10']));
 	assert.equal(parsed.accepted, false);

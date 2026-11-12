@@ -19,7 +19,7 @@ const FEEL = /喜欢|不错|好看|难看|丑|烦|讨厌|满意|失望|舒服|�
 const QUESTION = /[?？]|吗|呢|为啥|为什么|怎么|什么|咋|哪|是不是|能不能|会不会|有没有|^(why|how|what|which|should|could|can|is|are|does|do)\b|なぜ|どう|ですか|かな/i;
 
 const URLS_ONLY = /^(\s*(https?:\/\/\S+|\/))+\s*$/;
-const COMMAND = /^(\$ |> |(npm|npx|pnpm|yarn|git|cd|ls|python3?|node|brew|curl|open|cat)\s|[~/][^\s]*$|\/[\w:.-]+(\s|$))/;
+const COMMAND = /^(\$ |> |--?[A-Za-z][\w-]*(\s|=|$)|(npm|npx|pnpm|yarn|git|cd|ls|python3?|node|brew|curl|open|cat)\s|[~/][^\s]*$|\/[\w:.-]+(\s|$))/;
 
 /** At most this many highlights from one conversation, so one long session does not fill the day. */
 export const PER_CONVERSATION = 3;

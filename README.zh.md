@@ -33,7 +33,7 @@
 | 路径（可改） | 为什么 | 权限 |
 |---|---|---|
 | `~/.claude/projects/**/*.jsonl` | Claude Code 的会话日志。只留你打的 `user` 记录（加上 AI 干活时你插的话，Claude Code 把它们存成 `queued_command` 附件）；工具结果、系统注入的提醒、压缩摘要、子代理的话都跳过。每条前面 AI 刚说的最后一句留作上下文。 | 只读 |
-| `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 与 `.jsonl.zst`、`~/.codex/archived_sessions/` | Codex 的会话日志。只读首行 `thread_source: user` 的线程，审查和子代理不读。压缩日志优先用 Obsidian 内置 Node 的 zstd 解，没有时用打包进来的 [fzstd](https://github.com/101arrowz/fzstd)（MIT）。 | 只读 |
+| `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 与 `.jsonl.zst`、`~/.codex/archived_sessions/` | Codex 的会话日志。只读首行 `thread_source: user` 的线程，审查、子代理和 `codex exec` 跑的线程（脚本或别的 AI 派的）不读。压缩日志优先用 Obsidian 内置 Node 的 zstd 解，没有时用打包进来的 [fzstd](https://github.com/101arrowz/fzstd)（MIT）。 | 只读 |
 | 你指定的一个文件夹，放 ChatGPT 导出的 ZIP 或解压后的文件夹 | 官方导出（设置 → 数据控制 → 导出数据）。只读 `author.role = user` 的消息。文件夹里有多个账号的导出时，按 `user.json` 里的邮箱选一个。 | 只读 |
 | `<库>/.obsidian/plugins/said-today/data.json` | 你的设置、上次跑到哪一天，以及每个日志文件的大小、修改时间和它包含哪些天，用来跳过没变的文件。**这里不存任何原话。** | 读写 |
 
@@ -99,7 +99,7 @@
 
 **为什么某天写着 “Not read: Codex (folder not found)”？** 设置里的文件夹在这台电脑上不存在。检查路径（设置页会显示每个文件夹里有多少日志），或者把那个来源关掉。
 
-**为什么少了一天，或少了我记得说过的一句？** 那天跑了吗？Said Today 只在到点时 Obsidian 开着才跑；窗口被别的窗口完全挡住或最小化时，系统会暂停它的计时，窗口再露出来时才跑。漏掉的日子下次启动最多补 7 天；更早的用 **Write a chosen day**。那句话也可能被过滤了：以 `<` 开头的、系统提醒、定时任务提示词、压缩摘要、子代理里的消息都不算你说的。Codex 里不是你开的线程（审查、子代理）是故意跳过的。
+**为什么少了一天，或少了我记得说过的一句？** 那天跑了吗？Said Today 只在到点时 Obsidian 开着才跑；窗口被别的窗口完全挡住或最小化时，系统会暂停它的计时，窗口再露出来时才跑。漏掉的日子下次启动最多补 7 天；更早的用 **Write a chosen day**。那句话也可能被过滤了：以 `<` 开头的、系统提醒、定时任务提示词、压缩摘要、子代理里的消息都不算你说的。Codex 里不是你开的线程（审查、子代理、`codex exec`）是故意跳过的。
 
 **为什么写更早的某天会慢？** 只有在那天开始之前就没再改过的 Claude Code 日志才能跳过，所以写上周的某天要把从那天起改动过的日志都读一遍。第一次读完后，插件会记住每个没变的文件包含哪些天，下次直接跳过。写今天只读今天改过的日志。Obsidian 窗口被其他窗口挡住时，系统也会把插件放慢，但仍会跑完。
 

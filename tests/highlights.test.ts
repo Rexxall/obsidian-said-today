@@ -6,7 +6,7 @@ import { Utterance } from '../src/types';
 const u = (text: string, at: number, sessionId = 's'): Utterance => ({ source: 'claude', at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: '', text, context: '', hasImage: false });
 
 test('bare replies, links, pasted text and commands are never highlights', () => {
-	for (const text of ['好的', '加吧', 'OK!', 'continue', 'はい。', '好 ／ 继续', '好\n继续', 'https://example.com/a', '[image]', '# Task: write a plan', 'npm run build', '~/Projects/x', '/compact', 'ab', '[pasted material]', 'Read this… [long pasted material cut]']) {
+	for (const text of ['好的', '加吧', 'OK!', 'continue', 'はい。', '好 ／ 继续', '好\n继续', 'https://example.com/a', '[image]', '# Task: write a plan', 'npm run build', '-i /tmp/a.png -i /tmp/b.png', '~/Projects/x', '/compact', 'ab', '[pasted material]', 'Read this… [long pasted material cut]']) {
 		assert.equal(highlightScore(text), null, text);
 	}
 	assert.equal(highlightScore('ship it'), 0);

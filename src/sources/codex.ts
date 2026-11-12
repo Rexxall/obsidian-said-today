@@ -12,7 +12,7 @@ interface CodexContent { type?: string; text?: string }
 interface CodexLine {
 	timestamp?: string;
 	type?: string;
-	payload?: { type?: string; role?: string; content?: CodexContent[]; thread_source?: string; id?: string; cwd?: string };
+	payload?: { type?: string; role?: string; content?: CodexContent[]; thread_source?: string; source?: unknown; originator?: string; id?: string; cwd?: string };
 }
 
 export interface ParsedCodex {
@@ -32,6 +32,8 @@ export function codexMeta(firstLine: string): CodexMeta | null {
 		if (meta.type !== 'session_meta') return { accepted: true, id: '', title: '' };
 		const p = meta.payload ?? {};
 		if (p.thread_source && p.thread_source !== 'user') return { accepted: false, id: '', title: '' };
+		// `codex exec` runs are started by scripts and other agents; their prompts are briefs, not typed words.
+		if (p.source === 'exec' || p.originator === 'codex_exec') return { accepted: false, id: '', title: '' };
 		return { accepted: true, id: typeof p.id === 'string' ? p.id : '', title: typeof p.cwd === 'string' && p.cwd ? path.basename(p.cwd) : '' };
 	} catch {
 		return null;
