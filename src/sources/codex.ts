@@ -2,8 +2,8 @@ import { IMAGE_NOTE, assistantContext, cleanUserText } from '../clean';
 import { addDays, clockTime, diaryDay, parseIso } from '../days';
 import { ParseContext, SourceReport, Utterance } from '../types';
 import { FileCache, NO_CACHE, unchangedAndIrrelevant } from './cache';
-import { bytesToText, isDirectory, listDir, path, readFileBytes, readFilePrefix, readFileText, statOrNull, yieldToUi } from './fsutil';
-import { PEEK_BYTES, zstdDecompressText, zstdPeekText } from './zstd';
+import { bytesToText, isDirectory, listDir, path, readFileBytes, readFilePrefix, readFileText, readLines, statOrNull, yieldToUi } from './fsutil';
+import { PEEK_BYTES, zstdDecompressText, zstdLines, zstdPeekText } from './zstd';
 
 /** Sessions are filed by start date; a long one can run on for days. */
 export const CODEX_LOOKBACK_DAYS = 14;
@@ -54,45 +54,91 @@ function joinText(content: CodexContent[] | undefined, type: string): string {
 	return content.filter(c => c && c.type === type && typeof c.text === 'string').map(c => c.text as string).join('\n');
 }
 
-/** Parses one rollout log (already decompressed). Only threads the user opened are kept. */
-export function parseCodexText(text: string, fileLabel: string, ctx: ParseContext): ParsedCodex {
-	const lines = text.split('\n');
-	const utterances: Utterance[] = [];
-	const daysInFile = new Set<string>();
-	let sessionId = fileLabel;
-	let title = '';
-	const firstLine = lines.find(l => l.trim());
-	const meta = firstLine ? codexMeta(firstLine) : null;
-	if (!meta || !meta.accepted) return { accepted: false, utterances, daysInFile };
-	if (meta.id) sessionId = meta.id;
-	let lastAssistant = '';
-	for (const line of lines) {
-		if (!ROLE_MARKERS.some(m => line.includes(m))) continue;
-		let rec: CodexLine;
-		try {
-			rec = JSON.parse(line) as CodexLine;
-		} catch {
-			continue;
-		}
-		if (rec.type !== 'response_item' || !rec.payload || rec.payload.type !== 'message') continue;
-		const role = rec.payload.role;
-		if (role === 'assistant') {
-			const t = joinText(rec.payload.content, 'output_text');
-			if (t.trim()) lastAssistant = t;
-			continue;
-		}
-		if (role !== 'user') continue;
-		const at = parseIso(rec.timestamp);
-		if (at === null) continue;
-		const day = diaryDay(at, ctx.zone, ctx.dayStartHour);
-		daysInFile.add(day);
-		if (!ctx.days.has(day)) continue;
-		const cleaned = cleanUserText(joinText(rec.payload.content, 'input_text'), ctx.skipPrefixes);
-		if (!cleaned.text && !cleaned.hasImage) continue;
-		const body = cleaned.hasImage ? `${cleaned.text} ${IMAGE_NOTE}`.trim() : cleaned.text;
-		utterances.push({ source: 'codex', at, day, time: clockTime(at, ctx.zone), sessionId, sessionTitle: title, text: body, context: assistantContext(lastAssistant), hasImage: cleaned.hasImage });
+const USER_ROLE = /"role":\s?"user"/;
+const TIMESTAMP = /"timestamp":\s?"([^"]{10,40})"/;
+
+/** Reads a rollout log one line at a time. Only threads the user opened are kept. */
+export class CodexParser {
+	readonly utterances: Utterance[] = [];
+	readonly daysInFile = new Set<string>();
+	/** Null until the first line is seen; false once the thread turns out not to be the user's. */
+	accepted: boolean | null = null;
+	private sessionId: string;
+	private title = '';
+	private lastAssistantLine = '';
+	private lastAssistantText: string | null = '';
+
+	constructor(fileLabel: string, private ctx: ParseContext) {
+		this.sessionId = fileLabel;
 	}
-	return { accepted: true, utterances, daysInFile };
+
+	/** Takes one line; false when the rest of the file need not be read. */
+	feed(line: string): boolean {
+		if (this.accepted === null) {
+			if (!line.trim()) return true;
+			const meta = codexMeta(line);
+			this.accepted = !!meta && meta.accepted;
+			if (meta?.id) this.sessionId = meta.id;
+			return this.accepted;
+		}
+		if (!ROLE_MARKERS.some(m => line.includes(m))) return true;
+		if (!USER_ROLE.test(line)) {
+			if (line.includes('"output_text"')) { this.lastAssistantLine = line; this.lastAssistantText = null; }
+			return true;
+		}
+		// Settle the day from the timestamp text before paying for JSON.parse.
+		const stamp = TIMESTAMP.exec(line);
+		const at = stamp ? parseIso(stamp[1]) : null;
+		if (at === null) return true;
+		const day = diaryDay(at, this.ctx.zone, this.ctx.dayStartHour);
+		if (!line.includes('"response_item"')) return true;
+		this.daysInFile.add(day);
+		if (!this.ctx.days.has(day)) return true;
+		const rec = parseCodexLine(line);
+		if (!rec || rec.type !== 'response_item' || !rec.payload || rec.payload.type !== 'message' || rec.payload.role !== 'user') return true;
+		const cleaned = cleanUserText(joinText(rec.payload.content, 'input_text'), this.ctx.skipPrefixes);
+		if (!cleaned.text && !cleaned.hasImage) return true;
+		const body = cleaned.hasImage ? `${cleaned.text} ${IMAGE_NOTE}`.trim() : cleaned.text;
+		this.utterances.push({ source: 'codex', at, day, time: clockTime(at, this.ctx.zone), sessionId: this.sessionId, sessionTitle: this.title, text: body, context: assistantContext(this.assistantText()), hasImage: cleaned.hasImage });
+		return true;
+	}
+
+	result(): ParsedCodex {
+		if (!this.accepted) return { accepted: false, utterances: [], daysInFile: new Set() };
+		return { accepted: true, utterances: this.utterances, daysInFile: this.daysInFile };
+	}
+
+	private assistantText(): string {
+		if (this.lastAssistantText === null) {
+			const rec = parseCodexLine(this.lastAssistantLine);
+			const p = rec?.payload;
+			this.lastAssistantText = rec?.type === 'response_item' && p?.type === 'message' && p.role === 'assistant' ? joinText(p.content, 'output_text') : '';
+		}
+		return this.lastAssistantText;
+	}
+}
+
+function parseCodexLine(line: string): CodexLine | null {
+	try {
+		const rec = JSON.parse(line) as unknown;
+		return rec && typeof rec === 'object' ? rec : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Parses one rollout log already in memory. */
+export function parseCodexText(text: string, fileLabel: string, ctx: ParseContext): ParsedCodex {
+	const parser = new CodexParser(fileLabel, ctx);
+	for (const line of text.split('\n')) if (!parser.feed(line)) break;
+	return parser.result();
+}
+
+/** Parses one rollout log from a stream of lines, stopping early for threads that are not the user's. */
+export async function parseCodexLines(lines: AsyncIterable<string>, fileLabel: string, ctx: ParseContext): Promise<ParsedCodex> {
+	const parser = new CodexParser(fileLabel, ctx);
+	for await (const line of lines) if (!parser.feed(line)) break;
+	return parser.result();
 }
 
 const isRollout = (name: string) => /^rollout-.*\.jsonl(\.zst)?$/.test(name);
@@ -120,6 +166,11 @@ export function codexCandidateFiles(root: string, days: Set<string>): string[] {
 export function readCodexFile(file: string): string {
 	if (file.endsWith('.zst')) return zstdDecompressText(readFileBytes(file));
 	return readFileText(file);
+}
+
+/** A log's lines, decompressed on the fly when it is a .zst, never held whole in memory. */
+export function codexLines(file: string): AsyncGenerator<string> {
+	return file.endsWith('.zst') ? zstdLines(file) : readLines(file);
 }
 
 export interface CodexProbe { exists: boolean; files: number; compressed: number }
@@ -164,7 +215,7 @@ export async function readCodex(root: string, ctx: ParseContext, cache: FileCach
 				cache.set(file, { mtime: stat.mtime, size: stat.size, days: [] });
 				continue;
 			}
-			const parsed = parseCodexText(readCodexFile(file), path.basename(file).replace(/\.jsonl(\.zst)?$/, ''), ctx);
+			const parsed = await parseCodexLines(codexLines(file), path.basename(file).replace(/\.jsonl(\.zst)?$/, ''), ctx);
 			utterances.push(...parsed.utterances);
 			cache.set(file, { mtime: stat.mtime, size: stat.size, days: Array.from(parsed.daysInFile) });
 		} catch {

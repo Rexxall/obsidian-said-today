@@ -3,6 +3,8 @@ export interface FileRecord {
 	mtime: number;
 	size: number;
 	days: string[];
+	/** Only the end of the file was read, so `days` may miss earlier ones: never trusted to skip the file. */
+	partial?: boolean;
 }
 
 export interface FileCache {
@@ -13,6 +15,6 @@ export interface FileCache {
 export const NO_CACHE: FileCache = { get: () => undefined, set: () => undefined };
 
 export function unchangedAndIrrelevant(record: FileRecord | undefined, mtime: number, size: number, days: Set<string>): boolean {
-	if (!record || record.mtime !== mtime || record.size !== size) return false;
+	if (!record || record.partial || record.mtime !== mtime || record.size !== size) return false;
 	return !record.days.some(d => days.has(d));
 }

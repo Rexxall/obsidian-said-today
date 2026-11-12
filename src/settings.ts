@@ -36,6 +36,9 @@ export interface SaidTodaySettings {
 	overviewLine: boolean;
 	quotes: QuoteStyle;
 	includeContext: boolean;
+	pick: 'highlights' | 'all';
+	highlightsPerDay: number;
+	skipReplies: string[];
 	maxPerDay: number;
 	maxChars: number;
 	skipPrefixes: string[];
@@ -45,6 +48,7 @@ export interface SaidTodaySettings {
 }
 
 import { MAX_CATCH_UP_DAYS } from './scheduler';
+import { PER_CONVERSATION } from './highlights';
 
 export const CONSENT_VERSION = 1;
 
@@ -70,6 +74,9 @@ export const DEFAULT_SETTINGS: SaidTodaySettings = {
 	overviewLine: true,
 	quotes: 'auto',
 	includeContext: true,
+	pick: 'highlights',
+	highlightsPerDay: 10,
+	skipReplies: [],
 	maxPerDay: 80,
 	maxChars: 400,
 	skipPrefixes: [],
@@ -96,7 +103,7 @@ function writePath(root: object, key: string, value: unknown): void {
 	if (last && target && typeof target === 'object') (target as Record<string, unknown>)[last] = value;
 }
 
-const LIST_KEYS = new Set(['skipPrefixes', 'excludeTitles', 'customRedactions']);
+const LIST_KEYS = new Set(['skipPrefixes', 'excludeTitles', 'customRedactions', 'skipReplies']);
 const toLines = (value: unknown) => (typeof value === 'string' ? value.split('\n').map(l => l.trim()).filter(Boolean) : []);
 
 /** Fills missing keys, including inside the per-source objects, after a load or an upgrade. */
@@ -111,6 +118,8 @@ export function mergeSettings(stored: unknown): SaidTodaySettings {
 		skipPrefixes: Array.isArray(s.skipPrefixes) ? s.skipPrefixes : [],
 		excludeTitles: Array.isArray(s.excludeTitles) ? s.excludeTitles : [],
 		customRedactions: Array.isArray(s.customRedactions) ? s.customRedactions : [],
+		skipReplies: Array.isArray(s.skipReplies) ? s.skipReplies : [],
+		pick: s.pick === 'all' ? 'all' : 'highlights',
 		layout: s.layout === 'timeline' ? 'timeline' : 'grouped',
 		quotes: s.quotes === 'none' || s.quotes === 'corner' || s.quotes === 'curly' ? s.quotes : 'auto',
 	};
@@ -206,7 +215,9 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					{ name: 'Overview line', desc: 'Counts apps, conversations and messages at the top of the section.', control: { type: 'toggle', key: 'overviewLine' } },
 					{ name: 'Quotation marks around your words', desc: 'Auto uses 「 」 for Chinese, Japanese and Korean interfaces and none otherwise.', control: { type: 'dropdown', key: 'quotes', options: { auto: 'Auto', none: 'None', corner: '「 」', curly: '“ ”' } } },
 					{ name: 'Include what the assistant had just said', desc: 'The end of the reply before each of your messages, shortened to 120 characters, placed above the words that answered it.', control: { type: 'toggle', key: 'includeContext' } },
-					{ name: 'Entries a day', desc: '0 for no limit.', control: { type: 'number', key: 'maxPerDay', min: 0, step: 1 } },
+					{ name: 'What to keep', desc: 'Highlights keeps the messages that ask, decide, say what you like or dislike, or ask to note something, and drops bare replies, links, pasted text and commands. No AI: fixed word rules, run on this computer.', control: { type: 'dropdown', key: 'pick', options: { highlights: 'Highlights', all: 'Everything' } } },
+					{ name: 'Highlights a day', desc: `At most ${PER_CONVERSATION} from one conversation while others have some. 0 for no limit.`, control: { type: 'number', key: 'highlightsPerDay', min: 0, step: 1 } },
+					{ name: 'Entries a day when keeping everything', desc: '0 for no limit.', control: { type: 'number', key: 'maxPerDay', min: 0, step: 1 } },
 					{ name: 'Characters an entry', desc: 'Longer entries are cut. 0 for no limit.', control: { type: 'number', key: 'maxChars', min: 0, step: 10 } },
 				],
 			},
@@ -215,6 +226,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 				heading: 'Filters',
 				items: [
 					{ name: 'Skip messages starting with', desc: 'One prefix per line. Reminders, scheduled prompts and tool output are always skipped.', control: { type: 'textarea', key: 'skipPrefixes', placeholder: 'You are a', rows: 3 } },
+					{ name: 'Replies that only mean "go on"', desc: 'One per line. Left out of highlights, like the built-in "ok", "continue", "好的", "はい".', control: { type: 'textarea', key: 'skipReplies', placeholder: 'ship it', rows: 3 } },
 					{ name: 'Skip sessions whose title starts with', desc: 'One prefix per line; case does not matter. For sessions someone else drives on your account.', control: { type: 'textarea', key: 'excludeTitles', placeholder: 'Shared', rows: 3 } },
 				],
 			},

@@ -97,11 +97,12 @@ export function displayTitle(e: Pick<Entry, 'sessionTitle' | 'shown'>): string {
 	return escapeTitle(own ? clipTitle(own) : fallbackTitle(e.shown));
 }
 
-/** `3 apps · 5 conversations · 11 messages`, in italics. */
-export function overviewLine(entries: Entry[]): string {
+/** `3 apps · 5 conversations · 11 messages`, in italics; with highlights, `10 of 163 messages`. */
+export function overviewLine(entries: Entry[], total = entries.length): string {
 	const apps = new Set(entries.map(e => e.source)).size;
 	const conversations = new Set(entries.map(conversationKey)).size;
-	return `*${plural(apps, 'app')} · ${plural(conversations, 'conversation')} · ${plural(entries.length, 'message')}*`;
+	const messages = total > entries.length ? `${entries.length} of ${plural(total, 'message')}` : plural(entries.length, 'message');
+	return `*${plural(apps, 'app')} · ${plural(conversations, 'conversation')} · ${messages}*`;
 }
 
 export interface Conversation {
@@ -185,7 +186,7 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	const lines: string[] = [START_MARK];
 	if (opts.ownHeading) lines.push(opts.ownHeading, '');
 	if (!draft.entries.length) lines.push('*Nothing you said was found for this day.*');
-	else if (opts.overview) lines.push(overviewLine(draft.entries), '');
+	else if (opts.overview) lines.push(overviewLine(draft.entries, draft.entries.length + (draft.picked ? draft.omitted : 0)), '');
 	if (opts.layout === 'grouped') {
 		groupByConversation(draft.entries).forEach((c, i) => {
 			if (i > 0) lines.push('');
@@ -198,7 +199,7 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 			lines.push(entryLine(e, opts.quotes, titles.get(conversationKey(e))));
 		});
 	}
-	if (draft.omitted > 0) lines.push('', `*…and ${draft.omitted} more not shown (limit ${opts.maxPerDay} a day).*`);
+	if (draft.omitted > 0) lines.push('', draft.picked ? `*Highlights only; ${draft.omitted} more not listed.*` : `*…and ${draft.omitted} more not shown (limit ${opts.maxPerDay} a day).*`);
 	const missing = draft.reports.filter(unread).map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`);
 	if (missing.length) lines.push('', `*Not read: ${missing.join('; ')}.*`);
 	lines.push(END_MARK);

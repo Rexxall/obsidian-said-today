@@ -49,8 +49,10 @@ export interface DayDraft {
 	day: string;
 	entries: Entry[];
 	reports: SourceReport[];
-	/** Entries beyond the per-day limit. */
+	/** Messages of the day not shown: beyond the limit, or not picked as highlights. */
 	omitted: number;
+	/** True when only highlights were kept. */
+	picked: boolean;
 }
 
 export interface ParseContext {

@@ -1,6 +1,7 @@
 import { limitLength, oneLine } from './clean';
 import { diaryDay, resolveZone } from './days';
 import { dedupe } from './dedupe';
+import { pickHighlights } from './highlights';
 import { BUILTIN_RULES, RedactionRule, parseCustomRules, redact } from './redact';
 import { FileCache, NO_CACHE } from './sources/cache';
 import { readChatgpt } from './sources/chatgpt';
@@ -18,6 +19,11 @@ export interface CollectSettings {
 	dayStartHour: number;
 	skipPrefixes: string[];
 	excludeTitles: string[];
+	/** Highlights only, or everything said. */
+	pick: 'highlights' | 'all';
+	highlightsPerDay: number;
+	/** Extra replies that only mean "go on", skipped from highlights. */
+	skipReplies: string[];
 	maxPerDay: number;
 	maxChars: number;
 	redact: boolean;
@@ -55,14 +61,16 @@ export function buildDrafts(days: string[], utterances: Utterance[], reports: So
 	const kept = dedupe(utterances.filter(u => !excluded(u, settings.excludeTitles)));
 	return days.map(day => {
 		const ofDay = kept.filter(u => u.day === day);
-		const limit = settings.maxPerDay > 0 ? settings.maxPerDay : ofDay.length;
-		const shown = ofDay.slice(0, limit);
+		const picked = settings.pick === 'highlights';
+		const shown = picked
+			? pickHighlights(ofDay, settings.highlightsPerDay, settings.skipReplies)
+			: ofDay.slice(0, settings.maxPerDay > 0 ? settings.maxPerDay : ofDay.length);
 		const dayReports = reports.map(r => {
 			const entries = ofDay.filter(u => u.source === r.source).length;
 			const status = r.status === 'ok' && !entries ? 'empty' : r.status;
 			return { ...r, entries, status, detail: status === 'empty' && r.status === 'ok' ? 'nothing for this day' : r.detail };
 		});
-		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), reports: dayReports, omitted: ofDay.length - shown.length };
+		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), reports: dayReports, omitted: ofDay.length - shown.length, picked };
 	});
 }
 

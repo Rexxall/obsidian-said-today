@@ -54,7 +54,7 @@ export class PreviewModal extends Modal {
 		const redactions = draft.entries.reduce((n, e) => n + e.redactions, 0);
 		const bits = [`${draft.entries.length} ${draft.entries.length === 1 ? 'entry' : 'entries'}`];
 		if (redactions) bits.push(`${redactions} redacted`);
-		if (draft.omitted) bits.push(`${draft.omitted} over the daily limit`);
+		if (draft.omitted) bits.push(draft.picked ? `${draft.omitted} not picked` : `${draft.omitted} over the daily limit`);
 		section.createDiv({ cls: 'said-today-summary', text: bits.join(' · ') });
 		const missing = draft.reports.filter(unread);
 		if (missing.length) section.createDiv({ cls: 'said-today-summary', text: `Not read: ${missing.map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`).join('; ')}` });

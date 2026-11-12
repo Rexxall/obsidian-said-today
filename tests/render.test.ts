@@ -4,7 +4,7 @@ import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversatio
 import { DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
-const draft = (over: Partial<DayDraft> = {}): DayDraft => ({ day: '2026-03-10', entries: [], reports: [{ source: 'claude', status: 'ok', files: 1, entries: 1 }], omitted: 0, ...over });
+const draft = (over: Partial<DayDraft> = {}): DayDraft => ({ day: '2026-03-10', entries: [], reports: [{ source: 'claude', status: 'ok', files: 1, entries: 1 }], omitted: 0, picked: false, ...over });
 const timeline = (over: Partial<RenderOptions> = {}): RenderOptions => ({ ownHeading: '', includeContext: true, maxPerDay: 0, layout: 'timeline', folded: false, overview: false, quotes: ['「', '」'], ...over });
 const grouped = (over: Partial<RenderOptions> = {}): RenderOptions => ({ ...timeline(), layout: 'grouped', overview: true, quotes: ['', ''], ...over });
 
@@ -197,4 +197,12 @@ test('re-running keeps everything outside the markers byte for byte', () => {
 	const v2 = applyBlock(outside, `${START_MARK}\nv2\n${END_MARK}`, '');
 	const v3 = applyBlock(v2, `${START_MARK}\nv3\n${END_MARK}`, '');
 	assert.equal(v3.replace('v3', 'v1'), outside);
+});
+
+test('highlights: the overview counts all messages, the footer says the rest were not listed', () => {
+	const e = (at: number, text: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Plan', text, context: '', hasImage: false, shown: text, marks: [], contextShown: '', redactions: 0, nextDay: false });
+	const block = renderBlock(draft({ entries: [e(1, 'keep this')], omitted: 9, picked: true }), timeline({ overview: true }));
+	assert.ok(block.includes('*1 app · 1 conversation · 1 of 10 messages*'));
+	assert.ok(block.includes('*Highlights only; 9 more not listed.*'));
+	assert.ok(!block.includes('limit'));
 });

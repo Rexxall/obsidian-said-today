@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PER_CONVERSATION, highlightScore, pickHighlights } from '../src/highlights';
+import { Utterance } from '../src/types';
+
+const u = (text: string, at: number, sessionId = 's'): Utterance => ({ source: 'claude', at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: '', text, context: '', hasImage: false });
+
+test('bare replies, links, pasted text and commands are never highlights', () => {
+	for (const text of ['好的', '加吧', 'OK!', 'continue', 'はい。', '好 ／ 继续', '好\n继续', 'https://example.com/a', '[image]', '# Task: write a plan', 'npm run build', '~/Projects/x', '/compact', 'ab', '[pasted material]', 'Read this… [long pasted material cut]']) {
+		assert.equal(highlightScore(text), null, text);
+	}
+	assert.equal(highlightScore('ship it'), 0);
+	assert.equal(highlightScore('ship it', ['Ship it!']), null);
+});
+
+test('noting, deciding and saying what you like rank above plain requests', () => {
+	const plain = highlightScore('make the header blue') as number;
+	assert.ok((highlightScore('记一下：周三下午去银行') as number) > plain);
+	assert.ok((highlightScore('以后不要用这个漫画风了') as number) > plain);
+	assert.ok((highlightScore('I hate how the sidebar jumps') as number) > plain);
+	assert.ok((highlightScore('これでいい感じ、このままにしよう') as number) > plain);
+	// A short "what now" counts as nothing more than a reply; a real question does.
+	assert.ok((highlightScore('为什么这几天的照片这么少呢') as number) > (highlightScore('现在怎么样') as number));
+	// Typed words around pasted material still count.
+	assert.ok((highlightScore('我觉得这篇不错 [pasted material]') as number) >= 3);
+});
+
+test('the pick keeps the best, spreads across conversations, fills up, and returns time order', () => {
+	const long = Array.from({ length: 6 }, (_, i) => u(`以后都按这个来，第 ${i} 条规则写清楚`, 10 + i, 'long'));
+	const other = [u('make the header blue please', 1, 'b'), u('好的', 2, 'b')];
+	const picked = pickHighlights([...long, ...other], 4);
+	assert.equal(picked.length, 4);
+	assert.equal(picked.filter(p => p.sessionId === 'long').length, PER_CONVERSATION);
+	assert.deepEqual(picked.map(p => p.at), [...picked.map(p => p.at)].sort((a, b) => a - b));
+	// Only one conversation: the cap gives way so the day still fills.
+	assert.equal(pickHighlights(long, 5).length, 5);
+	assert.equal(pickHighlights([...long, ...other], 0).length, 7);
+});

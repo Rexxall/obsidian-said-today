@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as zlib from 'node:zlib';
-import { codexCandidateFiles, codexMeta, parseCodexText, peekFirstLine, probeCodex, readCodex, readCodexFile } from '../src/sources/codex';
+import { codexCandidateFiles, codexLines, codexMeta, parseCodexLines, parseCodexText, peekFirstLine, probeCodex, readCodex, readCodexFile } from '../src/sources/codex';
 import { readFileBytes, readFileText } from '../src/sources/fsutil';
-import { zstdBackend, zstdDecompressText, zstdPeekText } from '../src/sources/zstd';
+import { zstdBackend, zstdDecompressText, zstdLines, zstdPeekText } from '../src/sources/zstd';
 import { ParseContext } from '../src/types';
 
 const fixtures = process.env.FIXTURES as string;
@@ -99,5 +99,32 @@ test('candidate files cover the day and the look-back window, in sessions and ar
 		assert.equal((await readCodex(path.join(root, 'nothing'), ctx(['2026-03-10']))).report.status, 'missing');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('compressed logs stream line by line with either decoder and parse the same as in memory', async () => {
+	const file = path.join(fixtures, 'codex/rollout-user.jsonl.zst');
+	const plain = readFileText(path.join(fixtures, 'codex/rollout-user.jsonl'));
+	const want = plain.split('\n').filter(Boolean);
+	const collect = async (lines: AsyncIterable<string>) => { const out: string[] = []; for await (const l of lines) if (l) out.push(l); return out; };
+	assert.deepEqual(await collect(zstdLines(file, 'fzstd')), want);
+	if (zstdBackend() === 'node') assert.deepEqual(await collect(zstdLines(file, 'node')), want);
+	const streamed = await parseCodexLines(codexLines(file), 'rollout-user', ctx(['2026-03-10']));
+	assert.deepEqual(streamed, parseCodexText(plain, 'rollout-user', ctx(['2026-03-10'])));
+	const z = zlib as unknown as { zstdCompressSync?: (b: Uint8Array) => Uint8Array };
+	if (z.zstdCompressSync) {
+		// Many chunks, and a line far longer than one chunk.
+		const lines = [want[0], 'x'.repeat(3_000_000), ...Array.from({ length: 20_000 }, (_, i) => `line ${i} ${'y'.repeat(100)}`)];
+		const dir = mkdtempSync(path.join(tmpdir(), 'said-today-stream-'));
+		try {
+			const big = path.join(dir, 'rollout-big.jsonl.zst');
+			writeFileSync(big, z.zstdCompressSync(new TextEncoder().encode(lines.join('\n'))));
+			for (const backend of ['fzstd', 'node'] as const) {
+				if (backend === 'node' && zstdBackend() !== 'node') continue;
+				assert.deepEqual(await collect(zstdLines(big, backend)), lines, backend);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	}
 });

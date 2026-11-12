@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
-import { parseClaudeLines, probeClaude, projectLabel, readClaude } from '../src/sources/claude';
+import { SEEK_MIN_BYTES, parseClaudeLines, probeClaude, projectLabel, readClaude, seekOffset, titleBefore } from '../src/sources/claude';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { readLines } from '../src/sources/fsutil';
 import { ParseContext } from '../src/types';
 
@@ -40,4 +42,49 @@ test('the folder reader reports and skips files untouched before the day', async
 	assert.equal(far.report.files, 0);
 	const missing = await readClaude(path.join(fixtures, 'nope'), ctx(['2026-03-10']));
 	assert.equal(missing.report.status, 'missing');
+});
+
+test('tool output and other days are skipped before parsing; words beside a screenshot survive', async () => {
+	const image = 'A'.repeat(300_000);
+	const lines = [
+		'{"type":"user","timestamp":"2026-03-05T01:00:00.000Z","message":{"role":"user","content":"an older day"}}',
+		'{"type":"assistant","timestamp":"2026-03-10T00:59:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}',
+		`{"type":"user","timestamp":"2026-03-10T01:00:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"${'x'.repeat(1000)}"}]}}`,
+		'{"type":"assistant","timestamp":"2026-03-10T01:00:10.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Here is the chart."}]}}',
+		`{"type":"user","timestamp":"2026-03-10T01:01:00.000Z","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"${image}"}},{"type":"text","text":"why is this bar so tall?"}]}}`,
+	];
+	const parsed = await parseClaudeLines(lines, { sessionId: 's', projectLabel: 'p' }, ctx(['2026-03-10']));
+	assert.deepEqual(parsed.utterances.map(x => [x.text, x.context]), [['why is this bar so tall? [image]', 'Here is the chart.']]);
+	assert.deepEqual(Array.from(parsed.daysInFile).sort(), ['2026-03-05', '2026-03-10']);
+});
+
+test('a long log is entered near the day\'s start, with the title found further back, and reads the same', async () => {
+	const root = mkdtempSync(path.join(tmpdir(), 'said-today-seek-'));
+	try {
+		const dir = path.join(root, '-proj');
+		mkdirSync(dir);
+		const pad = 'z'.repeat(2_000);
+		const lines = ['{"type":"custom-title","customTitle":"Long run","sessionId":"s"}'];
+		// Twenty days, about 1 MB each, one typed message a day.
+		for (let d = 1; d <= 20; d++) {
+			const day = `2026-03-${String(d).padStart(2, '0')}`;
+			lines.push(`{"type":"user","timestamp":"${day}T03:00:00.000Z","message":{"role":"user","content":"message of ${day}"}}`);
+			for (let i = 0; i < 500; i++) lines.push(`{"type":"progress","timestamp":"${day}T03:${String(i % 60).padStart(2, '0')}:00.000Z","data":"${pad}"}`);
+		}
+		const file = path.join(dir, 's.jsonl');
+		writeFileSync(file, `${lines.join('\n')}\n`);
+		const size = Buffer.byteLength(`${lines.join('\n')}\n`);
+		assert.ok(size > SEEK_MIN_BYTES);
+		const earliest = Date.parse('2026-03-18T19:00:00.000Z');
+		const start = seekOffset(file, size, earliest);
+		assert.ok(start > size / 2 && start < size, `start ${start} of ${size}`);
+		assert.equal(titleBefore(file, start), '');
+		assert.equal(titleBefore(file, 1_000), 'Long run');
+		const read = await readClaude(root, ctx(['2026-03-19']));
+		assert.deepEqual(read.utterances.map(u => [u.text, u.sessionTitle]), [['message of 2026-03-19', '']]);
+		const early = await readClaude(root, ctx(['2026-03-01']));
+		assert.deepEqual(early.utterances.map(u => [u.text, u.sessionTitle]), [['message of 2026-03-01', 'Long run']]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });

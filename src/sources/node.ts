@@ -18,6 +18,12 @@ export interface ReadStream {
 	destroy(): void;
 }
 
+/** A byte stream read with `for await`. */
+export interface ByteStream extends AsyncIterable<Uint8Array> {
+	destroy(): void;
+	pipe<T>(destination: T): T;
+}
+
 export interface Fs {
 	statSync(p: string): Stats;
 	fstatSync(fd: number): Stats;
@@ -27,7 +33,8 @@ export interface Fs {
 	openSync(p: string, flags: 'r'): number;
 	readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: number): number;
 	closeSync(fd: number): void;
-	createReadStream(p: string, options: { encoding: 'utf8' }): ReadStream;
+	createReadStream(p: string, options: { encoding: 'utf8'; start?: number }): ReadStream;
+	createReadStream(p: string, options?: { highWaterMark?: number }): ByteStream;
 }
 
 export interface Readline {
@@ -48,6 +55,7 @@ export interface Zlib {
 	inflateRawSync(input: Uint8Array): Uint8Array;
 	zstdDecompressSync?: (input: Uint8Array, options?: { finishFlush?: number }) => Uint8Array;
 	constants?: { ZSTD_e_continue?: number };
+	createZstdDecompress?: () => ByteStream;
 }
 
 export interface Fzstd {

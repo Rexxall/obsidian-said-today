@@ -2,7 +2,7 @@ import { IMAGE_NOTE, assistantContext, cleanUserText } from '../clean';
 import { clockTime, dayRange, diaryDay, parseIso } from '../days';
 import { ParseContext, SourceReport, Utterance } from '../types';
 import { FileCache, NO_CACHE, unchangedAndIrrelevant } from './cache';
-import { homeDir, isDirectory, listDir, path, readLines, statOrNull, yieldToUi } from './fsutil';
+import { bytesToText, homeDir, isDirectory, listDir, path, readFileRange, readLines, statOrNull, yieldToUi } from './fsutil';
 
 interface ContentPart { type?: string; text?: string }
 interface ClaudeRecord {
@@ -26,6 +26,35 @@ export interface ParsedFile {
 	utterances: Utterance[];
 	/** Every diary day with a user message, filtered or not; feeds the file cache. */
 	daysInFile: Set<string>;
+	/** The session's name as last set in the part read; empty when none. */
+	title: string;
+}
+
+const LONG_LINE = 32_768;
+const HEAD = 2_048;
+const ASSISTANT = /"type":\s?"assistant"/;
+const USER = /"type":\s?"user"/;
+const TIMESTAMP = /"timestamp":\s?"([^"]{10,40})"/;
+
+/** The record's time read straight from the line text; null when it has none. */
+export function lineTime(line: string): number | null {
+	const m = TIMESTAMP.exec(line);
+	return m ? parseIso(m[1]) : null;
+}
+
+/** Pasted screenshots are base64 inside the line, often megabytes; the words beside them are all that is needed. */
+export function withoutImageData(line: string): string {
+	if (line.length < 20_000 || !line.includes('"base64"')) return line;
+	return line.replace(/"data":\s?"[A-Za-z0-9+/=]{256,}"/g, '"data":""');
+}
+
+function parseLine(line: string): ClaudeRecord | null {
+	try {
+		const rec = JSON.parse(line) as unknown;
+		return rec && typeof rec === 'object' ? rec : null;
+	} catch {
+		return null;
+	}
 }
 
 const WANTED = ['"custom-title"', '"type":"user"', '"type": "user"', '"type":"assistant"', '"type": "assistant"', '"queued_command"'];
@@ -53,56 +82,74 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 	const out: Utterance[] = [];
 	const daysInFile = new Set<string>();
 	let title = '';
-	let lastAssistant = '';
+	// The last reply with text, kept as the raw line and parsed only when a kept message needs it.
+	let lastAssistantLine = '';
+	let lastAssistantText: string | null = '';
+	const context = () => {
+		if (lastAssistantText === null) {
+			const rec = parseLine(lastAssistantLine);
+			lastAssistantText = rec ? textOf(rec.message?.content).text : '';
+		}
+		return assistantContext(lastAssistantText);
+	};
 
-	const push = (timestamp: unknown, rawText: string, hasImageHint: boolean) => {
-		const at = parseIso(timestamp);
-		if (at === null) return;
-		const day = diaryDay(at, ctx.zone, ctx.dayStartHour);
-		daysInFile.add(day);
-		if (!ctx.days.has(day)) return;
+	const push = (at: number, day: string, rawText: string, hasImageHint: boolean) => {
 		const cleaned = cleanUserText(rawText, ctx.skipPrefixes);
 		const hasImage = cleaned.hasImage || hasImageHint;
 		if (!cleaned.text && !hasImage) return;
 		const text = hasImage ? `${cleaned.text} ${IMAGE_NOTE}`.trim() : cleaned.text;
-		out.push({ source: 'claude', at, day, time: clockTime(at, ctx.zone), sessionId: info.sessionId, sessionTitle: '', text, context: assistantContext(lastAssistant), hasImage });
+		out.push({ source: 'claude', at, day, time: clockTime(at, ctx.zone), sessionId: info.sessionId, sessionTitle: '', text, context: context(), hasImage });
 	};
 
 	for await (const line of lines) {
+		// Most of a log by size is long records that are not typed words: request snapshots, tool output, file writes.
+		// Their kind shows in the first keys, so only the head is searched; a typed message with a screenshot is the one long line kept.
+		if (line.length > LONG_LINE) {
+			const head = line.slice(0, HEAD);
+			if (!USER.test(head) || head.includes('"tool_use_id"')) continue;
+		}
 		if (!WANTED.some(w => line.includes(w))) continue;
-		let rec: ClaudeRecord;
-		try {
-			rec = JSON.parse(line) as ClaudeRecord;
-		} catch {
+		if (line.includes('"custom-title"')) {
+			const rec = parseLine(line);
+			if (rec?.type === 'custom-title') { title = rec.customTitle || rec.title || title; continue; }
+		}
+		if (line.includes('"isSidechain":true')) continue;
+		if (ASSISTANT.test(line)) {
+			// Only replies with prose are context; tool calls and thinking alone are not.
+			if (line.includes('"type":"text"')) { lastAssistantLine = line; lastAssistantText = null; }
 			continue;
 		}
-		if (!rec || typeof rec !== 'object') continue;
-		if (rec.type === 'custom-title') {
-			title = rec.customTitle || rec.title || title;
-			continue;
+		// Tool output is stored as a user record; it is most of the log by size and never typed.
+		if (line.includes('"tool_use_id"')) continue;
+		// Settle the day from the timestamp text before paying for JSON.parse.
+		const at = lineTime(line);
+		if (at === null) continue;
+		const day = diaryDay(at, ctx.zone, ctx.dayStartHour);
+		const isUser = USER.test(line);
+		if (isUser || line.includes('"queued_command"')) {
+			if (isUser && !line.includes('"isMeta":true')) daysInFile.add(day);
+			if (!ctx.days.has(day)) continue;
 		}
+		const rec = parseLine(withoutImageData(line));
+		if (!rec) continue;
 		if (rec.isSidechain) continue;
-		if (rec.type === 'assistant') {
-			const { text } = textOf(rec.message?.content);
-			if (text.trim()) lastAssistant = text;
-			continue;
-		}
 		if (rec.type === 'attachment') {
 			const a = rec.attachment;
 			if (!a || a.type !== 'queued_command' || rec.isMeta) continue;
 			if (a.commandMode && a.commandMode !== 'prompt') continue;
 			const kind = a.origin?.kind;
 			if (kind && kind !== 'human') continue;
-			if (typeof a.prompt === 'string') push(rec.timestamp, a.prompt, false);
+			if (typeof a.prompt === 'string') { daysInFile.add(day); push(at, day, a.prompt, false); }
 			continue;
 		}
 		if (rec.type !== 'user' || rec.isMeta || rec.isCompactSummary) continue;
 		const { text, hasImage, toolResult } = textOf(rec.message?.content);
 		if (toolResult) continue;
-		push(rec.timestamp, text, hasImage);
+		const recAt = parseIso(rec.timestamp) ?? at;
+		push(recAt, diaryDay(recAt, ctx.zone, ctx.dayStartHour), text, hasImage);
 	}
 	for (const u of out) u.sessionTitle = title;
-	return { utterances: out, daysInFile };
+	return { utterances: out, daysInFile, title };
 }
 
 /** `-Users-name-Projects-foo` → `Projects-foo`; the home part is dropped so notes do not carry the account name. */
@@ -113,6 +160,64 @@ export function projectLabel(dirName: string, home = homeDir()): string {
 	label = label.replace(/^-+/, '');
 	if (label.includes('scratch-workspaces')) return 'Scratch';
 	return label || '~';
+}
+
+/** Logs smaller than this are read whole. */
+export const SEEK_MIN_BYTES = 8 << 20;
+const PROBE_BYTES = 256 << 10;
+/** Read from a little before the found spot, so the reply before the day's first message is still there. */
+const SEEK_MARGIN = 1 << 20;
+
+/** The time of the first whole record that has one, from `position` on; null when the window holds none. */
+function timeNear(file: string, position: number): number | null {
+	const text = bytesToText(readFileRange(file, position, PROBE_BYTES));
+	let from = position === 0 ? 0 : text.indexOf('\n') + 1;
+	while (from > 0 || position === 0) {
+		const end = text.indexOf('\n', from);
+		if (end === -1) return null;
+		const at = lineTime(text.slice(from, end));
+		if (at !== null) return at;
+		from = end + 1;
+	}
+	return null;
+}
+
+/**
+ * Where to start reading a long log for records from `earliest` on. Sessions append in time order, so a
+ * binary search on byte offsets skips the days before without reading them. 0 when unsure.
+ */
+export function seekOffset(file: string, size: number, earliest: number): number {
+	if (size < SEEK_MIN_BYTES) return 0;
+	let lo = 0;
+	let hi = size;
+	while (hi - lo > PROBE_BYTES * 4) {
+		const mid = Math.floor((lo + hi) / 2);
+		const at = timeNear(file, mid);
+		if (at === null) break;
+		if (at < earliest) lo = mid; else hi = mid;
+	}
+	return Math.max(0, lo - SEEK_MARGIN);
+}
+
+const TITLE_MARK = '{"type":"custom-title"';
+
+/** Looking further back for a title costs more than an untitled conversation, which is named by its first words. */
+const TITLE_LOOKBACK = 16 << 20;
+
+/** The latest title set before byte `end`, read backwards a window at a time; empty when there is none close by. */
+export function titleBefore(file: string, end: number): string {
+	const overlap = 4_096;
+	for (let stop = end; stop > 0 && end - stop < TITLE_LOOKBACK; stop -= PROBE_BYTES) {
+		const from = Math.max(0, stop - PROBE_BYTES);
+		const text = bytesToText(readFileRange(file, from, Math.min(end, stop + overlap) - from));
+		for (let at = text.lastIndexOf(TITLE_MARK); at !== -1; at = at > 0 ? text.lastIndexOf(TITLE_MARK, at - 1) : -1) {
+			const close = text.indexOf('\n', at);
+			const rec = parseLine(close === -1 ? text.slice(at) : text.slice(at, close));
+			const title = rec?.customTitle || rec?.title;
+			if (title) return title;
+		}
+	}
+	return '';
 }
 
 export interface ClaudeProbe { exists: boolean; files: number }
@@ -148,9 +253,13 @@ export async function readClaude(root: string, ctx: ParseContext, cache: FileCac
 			files++;
 			await yieldToUi();
 			try {
-				const parsed = await parseClaudeLines(readLines(file), { sessionId: name.replace(/\.jsonl$/, ''), projectLabel: projectLabel(project) }, ctx);
+				const start = seekOffset(file, stat.size, earliest);
+				const parsed = await parseClaudeLines(readLines(file, start), { sessionId: name.replace(/\.jsonl$/, ''), projectLabel: projectLabel(project) }, ctx);
+				// The title may sit in the part skipped: look back from the start for the latest one.
+				const title = parsed.title || (start > 0 ? titleBefore(file, start) : '');
+				for (const u of parsed.utterances) u.sessionTitle = title;
 				utterances.push(...parsed.utterances);
-				cache.set(file, { mtime: stat.mtime, size: stat.size, days: Array.from(parsed.daysInFile) });
+				cache.set(file, { mtime: stat.mtime, size: stat.size, days: Array.from(parsed.daysInFile), partial: start > 0 || undefined });
 			} catch {
 				errors++;
 			}

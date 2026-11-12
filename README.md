@@ -73,7 +73,7 @@ Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line t
 
 1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Each source shows its folder and how many logs were found there.
 2. **When.** The daily run time (default 23:30, while Obsidian is open), whether to catch up missed days, your time zone (empty follows the system) and when your day starts (default 04:00, so a 01:00 message belongs to the evening you wrote it).
-3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the overview line, the quotation marks, the limit of entries a day and characters an entry, and whether to keep the assistant's last sentence as context.
+3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the overview line, the quotation marks, highlights or everything, how many a day, characters an entry, and whether to keep the assistant's last sentence as context.
 4. **Redaction.** On by default. Add your own patterns, one regular expression per line, optionally `pattern => replacement`.
 
 Run **Said Today: Write today** from the command palette to try it now, or **Write a chosen day** for an earlier date.
@@ -84,9 +84,10 @@ Run **Said Today: Write today** from the command palette to try it now, or **Wri
 
 1. Reads the enabled sources for that day (Codex logs are also looked up for the 14 days before, since a thread is filed by the day it started).
 2. Keeps only your own words. Drops reminders, scheduled prompts, tool output, continuation summaries, sub-agent lines and messages that are only a pasted document; long pasted material keeps its opening. A message edited and sent again keeps the last version; a forked session's copy is not repeated.
-3. Redacts: OpenAI, Anthropic, Google, AWS, GitHub and Slack keys, JSON web tokens, private key blocks, database connection strings, passwords, email addresses, Chinese ID and mobile numbers, Japanese phone numbers, and your own patterns.
-4. Shows the preview. Every replacement is highlighted; the × leaves an entry out. Turning redaction off is allowed and warned about.
-5. Writes between `<!-- said-today:start -->` and `<!-- said-today:end -->` in that day's note, creating the note from your template when it does not exist. Everything outside the markers stays byte for byte, and running again only replaces that span. When a source could not be read, the section ends with a line saying which and why.
+3. Picks the highlights, ten a day by default: messages that note something down ("remember this"), settle something ("from now on", "don't", "go with"), say what you like or dislike, or ask a real question. Bare replies ("ok", "continue"), links, pasted text and commands are left out, and one conversation gives at most three while others have some. Fixed word rules in English, Chinese and Japanese, run on this computer; no AI rewrites or ranks your words. Set **What to keep** to *Everything* for the full list.
+4. Redacts: OpenAI, Anthropic, Google, AWS, GitHub and Slack keys, JSON web tokens, private key blocks, database connection strings, passwords, email addresses, Chinese ID and mobile numbers, Japanese phone numbers, and your own patterns.
+5. Shows the preview. Every replacement is highlighted; the × leaves an entry out. Turning redaction off is allowed and warned about.
+6. Writes between `<!-- said-today:start -->` and `<!-- said-today:end -->` in that day's note, creating the note from your template when it does not exist. Everything outside the markers stays byte for byte, and running again only replaces that span. When a source could not be read, the section ends with a line saying which and why.
 
 <img src="docs/screenshots/preview.png" width="900" alt="The preview: entries grouped by day with time, tool and title; a redacted key is highlighted; each entry has a remove button">
 

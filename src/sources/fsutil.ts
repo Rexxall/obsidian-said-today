@@ -53,10 +53,15 @@ export function readFileText(p: string): string {
 
 /** The first `length` bytes of a file. */
 export function readFilePrefix(p: string, length: number): Uint8Array {
+	return readFileRange(p, 0, length);
+}
+
+/** `length` bytes of a file from `position`; fewer at the end. */
+export function readFileRange(p: string, position: number, length: number): Uint8Array {
 	const fd = fs.openSync(p, 'r');
 	try {
 		const buf = new Uint8Array(length);
-		const n = fs.readSync(fd, buf, 0, length, 0);
+		const n = fs.readSync(fd, buf, 0, length, position);
 		return buf.subarray(0, n);
 	} finally {
 		fs.closeSync(fd);
@@ -73,12 +78,16 @@ export function bytesToText(bytes: Uint8Array): string {
 	return new TextDecoder('utf-8').decode(bytes);
 }
 
-/** Streams a text file line by line, so large logs are not held in memory. */
-export async function* readLines(p: string): AsyncGenerator<string> {
-	const stream = fs.createReadStream(p, { encoding: 'utf8' });
+/** Streams a text file line by line, so large logs are not held in memory. From `start`, the line cut in half there is dropped. */
+export async function* readLines(p: string, start = 0): AsyncGenerator<string> {
+	const stream = fs.createReadStream(p, start > 0 ? { encoding: 'utf8', start } : { encoding: 'utf8' });
 	const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+	let partial = start > 0;
 	try {
-		for await (const line of rl) yield line;
+		for await (const line of rl) {
+			if (partial) { partial = false; continue; }
+			yield line;
+		}
 	} finally {
 		rl.close();
 		stream.destroy();

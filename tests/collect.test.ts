@@ -9,7 +9,7 @@ const settings = (over: Partial<CollectSettings> = {}): CollectSettings => ({
 	claude: { enabled: true, path: path.join(fixtures) },
 	codex: { enabled: false, path: path.join(fixtures, 'no-codex') },
 	chatgpt: { enabled: true, path: path.join(fixtures, 'chatgpt'), account: 'alice@example.com' },
-	timeZone: 'Asia/Tokyo', dayStartHour: 4, skipPrefixes: [], excludeTitles: [], maxPerDay: 0, maxChars: 0, redact: true, customRedactions: [], ...over,
+	timeZone: 'Asia/Tokyo', dayStartHour: 4, skipPrefixes: [], excludeTitles: [], pick: 'all', highlightsPerDay: 10, skipReplies: [], maxPerDay: 0, maxChars: 0, redact: true, customRedactions: [], ...over,
 });
 const u = (over: Partial<Utterance>): Utterance => ({ source: 'claude', at: 1, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'T', text: 't', context: '', hasImage: false, ...over });
 
@@ -50,4 +50,14 @@ test('limits, title exclusion, redaction off and the sources not read', () => {
 	const [raw] = buildDrafts(['2026-03-10'], all, reports, settings({ redact: false }));
 	assert.equal(raw.entries[0].shown, 'a sk-ABCDEFGHIJKLMNOPQRSTUV');
 	assert.equal(raw.entries[0].redactions, 0);
+});
+
+test('highlights: picked messages in time order, the rest counted, bare replies never shown', () => {
+	const all = [u({ at: 1, text: '好的' }), u({ at: 2, time: '10:01', text: '以后都不要用漫画风' }), u({ at: 3, time: '10:02', text: 'make the header blue please' }), u({ at: 4, time: '10:03', text: 'https://example.com' })];
+	const [d] = buildDrafts(['2026-03-10'], all, [], settings({ pick: 'highlights', highlightsPerDay: 1 }));
+	assert.equal(d.picked, true);
+	assert.deepEqual(d.entries.map(e => e.shown), ['以后都不要用漫画风']);
+	assert.equal(d.omitted, 3);
+	const [both] = buildDrafts(['2026-03-10'], all, [], settings({ pick: 'highlights', highlightsPerDay: 10 }));
+	assert.deepEqual(both.entries.map(e => e.at), [2, 3]);
 });
