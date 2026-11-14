@@ -22,7 +22,10 @@ export class DateModal extends Modal {
 		};
 		new Setting(this.contentEl).setName('Day').addText(t => {
 			t.setPlaceholder('2026-03-10').setValue(this.value).onChange(v => { this.value = v.trim(); });
-			t.inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+			t.inputEl.addEventListener('keydown', e => {
+				if (e.isComposing || e.keyCode === 229) return;
+				if (e.key === 'Enter') submit();
+			});
 		});
 		new Setting(this.contentEl).setClass('said-today-footer')
 			.addButton(b => b.setButtonText('Cancel').onClick(() => this.close()))
