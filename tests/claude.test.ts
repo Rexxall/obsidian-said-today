@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
-import { SEEK_MIN_BYTES, parseClaudeLines, probeClaude, projectLabel, readClaude, seekOffset, titleBefore } from '../src/sources/claude';
+import { SEEK_MIN_BYTES, askedAnswers, parseClaudeLines, probeClaude, projectLabel, readClaude, seekOffset, titleBefore } from '../src/sources/claude';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readLines } from '../src/sources/fsutil';
@@ -87,4 +87,37 @@ test('a long log is entered near the day\'s start, with the title found further 
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+const QUESTIONS = [
+	{ question: 'Which beds?', multiSelect: false, options: [{ label: 'Raised' }, { label: 'In the ground' }] },
+	{ question: 'Which crops?', multiSelect: true, options: [{ label: 'Tomato' }, { label: 'Basil' }, { label: 'Kale' }] },
+];
+
+test('question box: only words the user typed are kept, picked options are not', () => {
+	// Single choice, "Other" typed.
+	assert.deepEqual(askedAnswers({ questions: QUESTIONS, answers: { 'Which beds?': 'pots on the balcony, the beds get no sun' } }), ['pots on the balcony, the beds get no sun']);
+	// Picked options only, single and multi (as a comma string and as a list).
+	assert.deepEqual(askedAnswers({ questions: QUESTIONS, answers: { 'Which beds?': 'Raised', 'Which crops?': 'Tomato, Basil' } }), []);
+	assert.deepEqual(askedAnswers({ questions: QUESTIONS, answers: { 'Which crops?': ['Tomato', 'Kale'] } }), []);
+	// Multi-select mixing options with typed words keeps the typed part only.
+	assert.deepEqual(askedAnswers({ questions: QUESTIONS, answers: { 'Which crops?': ['Tomato', 'chillies for Mum'] } }), ['chillies for Mum']);
+	assert.deepEqual(askedAnswers({ questions: QUESTIONS, answers: { 'Which crops?': 'Basil, chillies for Mum' } }), ['chillies for Mum']);
+	// Notes on a picked option are the user's own.
+	assert.deepEqual(askedAnswers({ questions: QUESTIONS, answers: { 'Which beds?': 'Raised' }, annotations: { 'Which beds?': { notes: 'waist high, my back hurts' } } }), ['waist high, my back hurts']);
+	// Anything else is not a question box.
+	assert.deepEqual(askedAnswers(undefined), []);
+	assert.deepEqual(askedAnswers({ stdout: 'ok' }), []);
+});
+
+test('question box answers reach the note; other tool results and picked options stay out', async () => {
+	const result = (r: object, ts: string) => JSON.stringify({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't9', content: 'The user answered...' }] }, toolUseResult: r });
+	const lines = [
+		'{"type":"assistant","timestamp":"2026-03-10T01:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"A few questions first."}]}}',
+		result({ questions: QUESTIONS, answers: { 'Which beds?': 'Raised', 'Which crops?': ['Tomato', 'chillies for Mum'] }, annotations: { 'Which beds?': { notes: 'waist high' } } }, '2026-03-10T01:01:00.000Z'),
+		result({ questions: QUESTIONS, answers: { 'Which beds?': 'In the ground' } }, '2026-03-10T01:02:00.000Z'),
+		result({ stdout: 'build ok' }, '2026-03-10T01:03:00.000Z'),
+	];
+	const parsed = await parseClaudeLines(lines, { sessionId: 's', projectLabel: 'p' }, ctx(['2026-03-10']));
+	assert.deepEqual(parsed.utterances.map(x => [x.time, x.text, x.context]), [['10:01', 'waist high\nchillies for Mum', 'A few questions first.']]);
 });

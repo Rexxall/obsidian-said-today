@@ -1,7 +1,7 @@
 {
 	"id": "said-today",
 	"name": "Said Today",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"minAppVersion": "1.13.0",
 	"description": "Writes what you said to Claude Code, Codex and ChatGPT into that day's daily note. Only your own words, redacted, read from this computer; nothing is sent anywhere.",
 	"author": "Rexxall",

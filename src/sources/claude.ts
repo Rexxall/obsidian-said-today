@@ -14,6 +14,7 @@ interface ClaudeRecord {
 	customTitle?: string;
 	title?: string;
 	message?: { content?: string | ContentPart[] };
+	toolUseResult?: unknown;
 	attachment?: { type?: string; prompt?: unknown; commandMode?: string; origin?: { kind?: string } };
 }
 
@@ -35,6 +36,18 @@ const HEAD = 2_048;
 const ASSISTANT = /"type":\s?"assistant"/;
 const USER = /"type":\s?"user"/;
 const TIMESTAMP = /"timestamp":\s?"([^"]{10,40})"/;
+/** An answered question box (AskUserQuestion); the one tool result that can hold words the user typed. */
+const ASKED = '"toolUseResult":{"questions":';
+const TOOL_USE_ID = '"tool_use_id"';
+
+/**
+ * Whether a line is tool output that is not an answered question box. The result key follows the
+ * tool call's id by about 135 characters, so only that window is searched, never the whole output.
+ */
+function isOtherToolOutput(line: string): boolean {
+	const at = line.indexOf(TOOL_USE_ID);
+	return at !== -1 && !line.slice(at, at + 512).includes(ASKED);
+}
 
 /** The record's time read straight from the line text; null when it has none. */
 export function lineTime(line: string): number | null {
@@ -73,6 +86,48 @@ function textOf(content: string | ContentPart[] | undefined): { text: string; ha
 	return { text: texts.join('\n'), hasImage, toolResult: false };
 }
 
+interface AskedResult {
+	questions?: { question?: unknown; options?: { label?: unknown }[] }[];
+	answers?: Record<string, unknown>;
+	annotations?: Record<string, { notes?: unknown } | undefined>;
+}
+
+/**
+ * What the user wrote in a question box: an "Other" answer, the typed part of a multi-select, and notes.
+ * Picked options are left out; their words were written by the assistant.
+ */
+export function askedAnswers(result: unknown): string[] {
+	if (!result || typeof result !== 'object') return [];
+	const r = result as AskedResult;
+	if (!r.answers || typeof r.answers !== 'object') return [];
+	const labels = new Map<unknown, Set<string>>();
+	for (const q of Array.isArray(r.questions) ? r.questions : []) {
+		const set = new Set<string>();
+		for (const o of Array.isArray(q?.options) ? q.options : []) if (typeof o?.label === 'string') set.add(o.label);
+		labels.set(q?.question, set);
+	}
+	const out: string[] = [];
+	for (const [question, answer] of Object.entries(r.answers)) {
+		const options = labels.get(question) ?? new Set<string>();
+		let whole: string;
+		let parts: string[];
+		if (Array.isArray(answer)) {
+			parts = answer.map(x => String(x).trim()).filter(Boolean);
+			whole = parts.join(', ');
+		} else {
+			whole = typeof answer === 'string' ? answer.trim() : '';
+			parts = whole.split(',').map(x => x.trim());
+		}
+		if (whole && !options.has(whole) && !parts.every(x => options.has(x))) {
+			const own = parts.some(x => options.has(x)) ? parts.filter(x => x && !options.has(x)) : [whole];
+			out.push(own.join(', '));
+		}
+		const notes = r.annotations?.[question]?.notes;
+		if (typeof notes === 'string' && notes.trim()) out.push(notes.trim());
+	}
+	return out;
+}
+
 /**
  * Reads one Claude Code session log. Keeps what the user typed in the prompt box,
  * including words typed while the assistant was still working (stored as
@@ -106,7 +161,7 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 		// Their kind shows in the first keys, so only the head is searched; a typed message with a screenshot is the one long line kept.
 		if (line.length > LONG_LINE) {
 			const head = line.slice(0, HEAD);
-			if (!USER.test(head) || head.includes('"tool_use_id"')) continue;
+			if (!USER.test(head) || isOtherToolOutput(head)) continue;
 		}
 		if (!WANTED.some(w => line.includes(w))) continue;
 		if (line.includes('"custom-title"')) {
@@ -119,8 +174,9 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 			if (line.includes('"type":"text"')) { lastAssistantLine = line; lastAssistantText = null; }
 			continue;
 		}
-		// Tool output is stored as a user record; it is most of the log by size and never typed.
-		if (line.includes('"tool_use_id"')) continue;
+		// Tool output is stored as a user record; it is most of the log by size and never typed,
+		// except an answered question box, whose typed words are taken below.
+		if (isOtherToolOutput(line)) continue;
 		// Settle the day from the timestamp text before paying for JSON.parse.
 		const at = lineTime(line);
 		if (at === null) continue;
@@ -144,8 +200,12 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 		}
 		if (rec.type !== 'user' || rec.isMeta || rec.isCompactSummary) continue;
 		const { text, hasImage, toolResult } = textOf(rec.message?.content);
-		if (toolResult) continue;
 		const recAt = parseIso(rec.timestamp) ?? at;
+		if (toolResult) {
+			const typed = askedAnswers(rec.toolUseResult);
+			if (typed.length) push(recAt, diaryDay(recAt, ctx.zone, ctx.dayStartHour), typed.join('\n'), false);
+			continue;
+		}
 		push(recAt, diaryDay(recAt, ctx.zone, ctx.dayStartHour), text, hasImage);
 	}
 	for (const u of out) u.sessionTitle = title;
