@@ -1,6 +1,6 @@
 {
 	"name": "said-today",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "What you said to Claude Code, Codex and ChatGPT today, written into tonight's daily note. Local only, no API key.",
 	"main": "main.js",
 	"scripts": {

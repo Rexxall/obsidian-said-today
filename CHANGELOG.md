@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Highlights by default: ten messages a day that note something down, settle something, say what you like or dislike, or ask a real question, picked by fixed word rules in English, Chinese and Japanese (no AI), at most three from one conversation. Bare replies, links, pasted text and commands are left out. The overview line counts all the day's messages; *Everything* keeps the old full list. Extra "go on" replies can be added in settings.
 - Claude Code question boxes: what you type under *Other* and notes you add to an option are now kept. Options you only picked are still left out, since the assistant wrote them; other tool output stays out too.
