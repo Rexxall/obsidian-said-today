@@ -42,6 +42,7 @@
 .said-today-list {
 	border-radius: var(--radius-l);
 	background-color: var(--background-primary-alt);
+	color: var(--text-normal);
 	padding: 0 var(--size-4-3);
 }
 
