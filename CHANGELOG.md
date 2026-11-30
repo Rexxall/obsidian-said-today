@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Settings end with two links, *Report a problem* and *Suggest a feature*. They open the GitHub issue form with the plugin version, Obsidian version and system filled in; nothing from your vault or settings is sent.
+
 ## 0.2.0
 
 - Highlights by default: ten messages a day that note something down, settle something, say what you like or dislike, or ask a real question, picked by fixed word rules in English, Chinese and Japanese (no AI), at most three from one conversation. Bare replies, links, pasted text and commands are left out. The overview line counts all the day's messages; *Everything* keeps the old full list. Extra "go on" replies can be added in settings.

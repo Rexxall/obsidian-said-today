@@ -22,7 +22,7 @@
 | Sources | **Claude Code, Codex and ChatGPT exports together** | One tool each | Web exports only |
 | Compressed Codex logs (`.jsonl.zst`, most of them on a Codex machine) | Read | Usually skipped | — |
 | Needs a key or an account | **No** | No | No |
-| Network | **None**; the bundle contains no network call and CI fails if one appears | Varies | Varies |
+| Network | **None**; the bundle contains no network call and CI fails if one appears. The feedback links in settings open GitHub in your browser | Varies | Varies |
 
 It is the opposite of an archive: a small, readable record of what you asked for, redacted, that you can glance at a year later.
 

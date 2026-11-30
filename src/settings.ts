@@ -1,4 +1,4 @@
-import { Notice, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
+import { Notice, Platform, PluginSettingTab, Setting, SettingDefinitionItem, apiVersion } from 'obsidian';
 import { ConsentModal } from './consentModal';
 import { dailyNoteConfig } from './dailyNote';
 import { isValidClock, isValidZone, resolveZone } from './days';
@@ -8,6 +8,7 @@ import { Layout, QuoteStyle } from './render';
 import { probeChatgpt } from './sources/chatgpt';
 import { probeClaude } from './sources/claude';
 import { probeCodex } from './sources/codex';
+import { feedbackUrl, platformName, type FeedbackKind } from './feedback';
 import { expandHome, shortenHome } from './sources/fsutil';
 import { zstdBackend } from './sources/zstd';
 import { SOURCE_LABEL, SourceId } from './types';
@@ -238,6 +239,25 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					{ name: 'Custom patterns', desc: `One regular expression per line, or "pattern => replacement".${invalid.length ? ` Not valid, ignored: ${invalid.join(' · ')}` : ''}`, control: { type: 'textarea', key: 'customRedactions', placeholder: 'ACME-\\d{6} => [ticket]', rows: 3 } },
 				],
 			},
+			{
+				name: 'Feedback',
+				aliases: ['feedback', 'bug', 'issue'],
+				render: setting => this.renderFeedback(setting),
+			},
 		];
+	}
+
+	/** The last row: report a problem or suggest a feature on GitHub, opened in the browser. Only the three versions go in the link. */
+	private renderFeedback(setting: Setting): void {
+		const row = setting.settingEl;
+		row.empty();
+		row.addClass('said-today-feedback');
+		const env = { pluginVersion: this.plugin.manifest.version, obsidianVersion: apiVersion, os: platformName(Platform) };
+		const link = (label: string, kind: FeedbackKind) => {
+			const button = row.createEl('button', { text: label, cls: 'said-today-feedback-link', attr: { type: 'button' } });
+			button.addEventListener('click', () => { window.open(feedbackUrl('Rexxall/obsidian-said-today', kind, env)); });
+		};
+		link('Report a problem', 'bug');
+		link('Suggest a feature', 'feature');
 	}
 }

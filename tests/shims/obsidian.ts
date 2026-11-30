@@ -9,6 +9,8 @@ export class TFile {}
 export type App = unknown;
 export type SettingDefinitionItem = unknown;
 export function getLanguage(): string { return 'en'; }
+export const apiVersion = '1.13.0';
+export const Platform = { isDesktopApp: true, isMacOS: true };
 export function setIcon(): void { /* no icons in Node */ }
 export class Notice { constructor(public message = '') {} hide(): void { /* nothing shown */ } }
 export class Setting {
