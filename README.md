@@ -7,7 +7,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview of today's five messages with a key already removed; the Said today section written into the daily note; one conversation per foldable callout with times.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview of today's four messages with a key already removed; the Said today section with one fold per conversation; one conversation opened, each line with its time.">
 </picture>
 
 ## How it differs
