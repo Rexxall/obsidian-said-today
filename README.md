@@ -1,17 +1,14 @@
-<div align="center">
-
-# Said Today
-
-**What you said to Claude Code, Codex and ChatGPT today, written into tonight's daily note. Only your own words, on this computer, no API key.**
-
-[中文说明 →](README.zh.md)
+<p align="right"><a href="README.zh.md">中文</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/daily-note-dark.png">
-  <img src="docs/screenshots/daily-note.png" width="900" alt="A daily note with a Said today section: an overview line, then one foldable callout per conversation, each titled with its name, app and time span, listing the time and the words typed">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Said Today: a cassette whose label shows the Said today section of a daily note, five lines on side A.">
 </picture>
 
-</div>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview of today's four messages with a key already removed; the Said today section with one fold per conversation; one conversation opened, each line with its time.">
+</picture>
 
 ## How it differs
 

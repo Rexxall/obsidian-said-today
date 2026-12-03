@@ -1,4 +1,195 @@
+/* Said Today */
 
+.said-today-consent p,
+.said-today-preview p {
+	color: var(--text-muted);
+	margin: 0 0 var(--size-4-4);
+}
+
+.said-today-consent code {
+	font-size: var(--font-ui-small);
+}
+
+.said-today-preview-modal {
+	width: min(760px, 92vw);
+}
+
+.said-today-warning {
+	margin-bottom: var(--size-4-4);
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: var(--radius-m);
+	background-color: rgba(var(--color-yellow-rgb), 0.16);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+.said-today-day + .said-today-day {
+	margin-top: var(--size-4-6);
+}
+
+.said-today-day h3 {
+	margin: 0 0 var(--size-4-1);
+	font-size: var(--font-ui-medium);
+}
+
+.said-today-summary,
+.said-today-empty {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin: 0 0 var(--size-4-2);
+}
+
+.said-today-list {
+	border-radius: var(--radius-l);
+	background-color: var(--background-primary-alt);
+	color: var(--text-normal);
+	padding: 0 var(--size-4-3);
+}
+
+.said-today-entry {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-3);
+	padding: var(--size-4-3) 0;
+}
+
+.said-today-entry + .said-today-entry {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.said-today-entry-body {
+	flex: 1;
+	min-width: 0;
+}
+
+.said-today-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.said-today-meta-time {
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+.said-today-meta-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 50%;
+}
+
+.said-today-text {
+	margin-top: 2px;
+	line-height: var(--line-height-normal);
+	overflow-wrap: anywhere;
+}
+
+.said-today-entry + .said-today-context {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.said-today-context {
+	padding: var(--size-4-3) 0 0;
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+	font-style: italic;
+	overflow-wrap: anywhere;
+}
+
+.said-today-context-label {
+	font-style: normal;
+	font-weight: var(--font-semibold);
+	margin-right: var(--size-4-1);
+}
+
+.said-today-context-label::after {
+	content: ":";
+}
+
+.said-today-meta-next-day {
+	padding: 0 var(--size-4-1);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+
+.said-today-mark {
+	padding: 0 2px;
+	border-radius: 3px;
+	background-color: rgba(var(--color-yellow-rgb), 0.35);
+	color: var(--text-normal);
+}
+
+.said-today-remove {
+	flex: none;
+	opacity: 0.55;
+}
+
+.said-today-entry:hover .said-today-remove,
+.said-today-remove:focus-visible {
+	opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.said-today-remove {
+		transition: opacity 120ms ease;
+	}
+}
+
+.said-today-footer {
+	margin-top: var(--size-4-4);
+	border-top: none;
+	padding-bottom: 0;
+}
+
+/* The callouts written into daily notes carry "said-today" and the app as callout metadata.
+   They are plain Obsidian callouts without this file; these rules only refine them. */
+
+.callout[data-callout-metadata~="said-today"] {
+	--callout-color: var(--callout-quote);
+	padding: var(--size-4-3) var(--size-4-4) var(--size-4-3) var(--size-4-5);
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="claude"] {
+	--callout-icon: lucide-sparkles;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="codex"] {
+	--callout-icon: lucide-terminal;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="chatgpt"] {
+	--callout-icon: lucide-message-circle;
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-title-inner {
+	color: var(--text-normal);
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-title-inner em {
+	font-style: normal;
+	font-weight: var(--font-normal);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-content > ul {
+	margin: var(--size-4-2) 0 0;
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em {
+	color: var(--text-muted);
+	font-size: var(--font-smaller);
+}
+
+.callout[data-callout-metadata~="said-today"] .callout-content li > strong:first-child {
+	font-variant-numeric: tabular-nums;
+}
 
 /* Feedback: the last row of the settings, two quiet links to the GitHub issue forms. */
 .said-today-settings .setting-item.said-today-feedback {
