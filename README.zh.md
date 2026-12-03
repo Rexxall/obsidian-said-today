@@ -43,6 +43,12 @@
 
 上架前：从 release 下载 `main.js`、`manifest.json`、`styles.css` 放进 `<库>/.obsidian/plugins/said-today/`，重载 Obsidian，启用 **Said Today**。需要 Obsidian 1.13 以上，仅电脑端。
 
+## 让你的 AI agent 调用
+
+[`skills/said-today/`](skills/said-today/) 说明了 agent 可以调用的命令和读写的文件格式。
+把这个文件夹复制到 Claude Code 的 `~/.claude/skills/` 或 Codex 的 `~/.codex/skills/`。
+在 Obsidian 桌面版的「设置 → 通用」中启用命令行界面。
+
 ## 写成什么样
 
 每段对话一个可折叠的 callout，标题先是对话名，再是应用和时间段；里面一句话一条，只有时间和你的原话。开着“带 AI 刚说的那句”时，那句用斜体缩进在它回答的那句下面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。没起名的对话用你在里面说的第一句话的开头几个词，太长的标题会截短。原话里的 `[[链接]]`、`#标签` 和 HTML 都会转义，日记不会凭空多出链接或标签。

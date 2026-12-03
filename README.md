@@ -40,6 +40,12 @@ Nothing is sent anywhere: there is no `fetch`, `requestUrl` or `XMLHttpRequest` 
 
 Until it is listed in the community directory: download `main.js`, `manifest.json` and `styles.css` from a release into `<vault>/.obsidian/plugins/said-today/`, reload Obsidian and enable **Said Today**. Obsidian 1.13 or later, desktop only.
 
+## Use it from your AI agent
+
+[`skills/said-today/`](skills/said-today/) contains the commands and file formats your agent can use.
+Copy the folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
+Enable **Settings → General → Command line interface** in Obsidian Desktop.
+
 ## What it writes
 
 One foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested in italics under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it; long titles are clipped. `[[links]]`, `#tags` and HTML in your words are escaped, so a note never gains links or tags you did not put there.
