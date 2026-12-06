@@ -21,12 +21,13 @@ All sources start off. In the plugin settings, check the diary time zone, day-st
 
 ## Commands
 
-All three commands choose their targets from the diary settings. The active note does not select the day.
+The write commands choose their targets from the diary settings. The active note does not select the day.
 
 | Run                                             | Note or selection | What happens                                                                                                                                      |
 | ----------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `obsidian command id=said-today:write-today`    | Any               | Collects the current diary day. Opens source consent if needed, then a preview by default. With preview disabled it writes immediately.           |
 | `obsidian command id=said-today:write-day`      | Any               | Opens the date dialog, initially set to the previous diary day. Enter YYYY-MM-DD and choose Collect. The same consent and preview settings apply. |
+| `obsidian command id=said-today:sample-preview` | Any               | Opens a preview of bundled made-up logs. Needs no source consent and has no write button; nothing is written.                                     |
 | `obsidian command id=said-today:review-folders` | Any               | Opens the source-consent dialog. Save applies the selected sources. Cancel leaves them unchanged.                                                 |
 
 ## Files and formats

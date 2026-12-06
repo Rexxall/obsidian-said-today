@@ -29,6 +29,7 @@ export class ConsentModal extends Modal {
 			new Setting(contentEl).setName(SOURCE_LABEL[id]).setDesc(desc).addToggle(t => t.setValue(choice[id]).onChange(v => { choice[id] = v; }));
 		}
 		new Setting(contentEl).setClass('said-today-footer')
+			.addButton(b => b.setButtonText('See a sample').setClass('said-today-sample').onClick(() => void this.plugin.showSample()))
 			.addButton(b => b.setButtonText('Cancel').onClick(() => this.close()))
 			.addButton(b => b.setCta().setButtonText('Save').onClick(async () => {
 				for (const id of SOURCE_IDS) settings[id].enabled = choice[id];

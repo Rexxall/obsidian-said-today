@@ -147,6 +147,18 @@
 	padding-bottom: 0;
 }
 
+.said-today-consent .said-today-footer .setting-item-info {
+	display: none;
+}
+
+.said-today-consent .said-today-footer .setting-item-control {
+	flex: 1 1 auto;
+}
+
+.said-today-footer .said-today-sample {
+	margin-inline-end: auto;
+}
+
 /* The callouts written into daily notes carry "said-today" and the app as callout metadata.
    They are plain Obsidian callouts without this file; these rules only refine them. */
 

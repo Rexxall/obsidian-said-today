@@ -41,7 +41,7 @@ test('loading reads no files and schedules the catch-up only after the layout is
 		await plugin.onload();
 		const ms = performance.now() - t0;
 		assert.equal(disk.calls(), 0, 'onload must not touch the disk');
-		assert.deepEqual(plugin.commands.map(c => c.id), ['write-today', 'write-day', 'review-folders']);
+		assert.deepEqual(plugin.commands.map(c => c.id), ['write-today', 'write-day', 'sample-preview', 'review-folders']);
 		assert.equal(plugin.settingTabs.length, 1);
 		assert.equal(timers.length, 0, 'nothing is scheduled before the layout is ready');
 		layoutReady();

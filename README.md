@@ -74,6 +74,8 @@ Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line t
 
 ## Set up
 
+To see what it writes before allowing any folder, run **Said Today: See a sample preview** (also on the folder page). It shows made-up logs and writes nothing.
+
 1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Each source shows its folder and how many logs were found there.
 2. **When.** The daily run time (default 23:30, while Obsidian is open), whether to catch up missed days, your time zone (empty follows the system) and when your day starts (default 04:00, so a 01:00 message belongs to the evening you wrote it).
 3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the overview line, the quotation marks, highlights or everything, how many a day, characters an entry, and whether to keep the assistant's last sentence as context.

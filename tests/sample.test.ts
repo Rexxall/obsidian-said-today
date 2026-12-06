@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { CollectSettings, collectDays } from '../src/collect';
+import SaidTodayPlugin from '../src/main';
+import { PreviewModal, PreviewOptions } from '../src/previewModal';
+import { RenderOptions, renderBlock } from '../src/render';
+import { SAMPLE_DAY, SAMPLE_DAY_START, SAMPLE_ZONE, sampleDrafts } from '../src/sample';
+import { DEFAULT_SETTINGS } from '../src/settings';
+import { DayDraft } from '../src/types';
+
+const fixtures = process.env.FIXTURES as string;
+const opts = (over: Partial<RenderOptions> = {}): RenderOptions => ({ ownHeading: '## Said today', includeContext: true, maxPerDay: 0, layout: 'grouped', folded: false, overview: true, quotes: ['「', '」'], ...over });
+
+/** The fixture files laid out the way each app keeps them, read through the real folder readers. */
+function fixtureRoots(): { dir: string; settings: (over?: Partial<CollectSettings>) => CollectSettings } {
+	const dir = mkdtempSync(path.join(tmpdir(), 'said-today-sample-'));
+	const claude = path.join(dir, 'claude', 'demo');
+	const codex = path.join(dir, 'codex', 'sessions', '2026', '03', '10');
+	mkdirSync(claude, { recursive: true });
+	mkdirSync(codex, { recursive: true });
+	for (const name of ['session.jsonl', 'untitled.jsonl']) copyFileSync(path.join(fixtures, 'claude', name), path.join(claude, name));
+	copyFileSync(path.join(fixtures, 'codex', 'rollout-user.jsonl'), path.join(codex, 'rollout-user.jsonl'));
+	const settings = (over: Partial<CollectSettings> = {}): CollectSettings => ({
+		...DEFAULT_SETTINGS,
+		claude: { enabled: true, path: path.join(dir, 'claude') },
+		codex: { enabled: true, path: path.join(dir, 'codex') },
+		chatgpt: { enabled: true, path: path.join(fixtures, 'chatgpt'), account: 'alice@example.com' },
+		timeZone: SAMPLE_ZONE, dayStartHour: SAMPLE_DAY_START, ...over,
+	});
+	return { dir, settings };
+}
+
+test('the sample renders exactly what a real run over the same fixture logs renders', async () => {
+	const { dir, settings } = fixtureRoots();
+	try {
+		for (const over of [{ pick: 'all' as const }, { pick: 'highlights' as const }, { redact: false }]) {
+			const [real] = await collectDays([SAMPLE_DAY], settings(over));
+			const [sample] = await sampleDrafts({ ...settings(over), timeZone: 'America/New_York', dayStartHour: 0 });
+			assert.deepEqual(sample.entries, real.entries);
+			for (const layout of ['grouped', 'timeline'] as const) assert.equal(renderBlock(sample, opts({ layout })), renderBlock(real, opts({ layout })));
+		}
+		const [all] = await sampleDrafts(settings({ pick: 'all' }));
+		assert.deepEqual(new Set(all.entries.map(e => e.source)), new Set(['claude', 'codex', 'chatgpt']));
+		assert.ok(all.entries.some(e => e.redactions), 'the sample shows a redaction');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the sample command opens a preview with no write button and touches neither the disk nor the vault', async () => {
+	const target = createRequire(path.join(process.cwd(), 'noop.js'))('node:fs') as Record<string, unknown>;
+	const names = ['statSync', 'readdirSync', 'readFileSync', 'openSync', 'readSync', 'createReadStream', 'writeFileSync'];
+	const saved = names.map(n => [n, target[n]] as const);
+	let diskCalls = 0;
+	for (const [n, fn] of saved) target[n] = (...args: unknown[]) => { diskCalls++; return (fn as (...a: unknown[]) => unknown)(...args); };
+	const vaultCalls: string[] = [];
+	const vault = new Proxy({}, { get: (_t, key) => () => { vaultCalls.push(String(key)); throw new Error(`vault.${String(key)} called`); } });
+	const app = { vault, workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => { vaultCalls.push('dailyNoteConfig'); return null; } } };
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function (this: PreviewModal) { opened.push(this); };
+	try {
+		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		await plugin.onload();
+		let writes = 0;
+		plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+		const command = plugin.commands.find(c => c.id === 'sample-preview') as unknown as { callback: () => void };
+		command.callback();
+		await new Promise(resolve => setTimeout(resolve, 20));
+		assert.equal(opened.length, 1);
+		const modal = opened[0] as unknown as { drafts: DayDraft[]; opts: PreviewOptions };
+		assert.equal(modal.opts.onWrite, undefined, 'the sample preview has no write action');
+		assert.equal(modal.drafts[0].day, SAMPLE_DAY);
+		assert.ok(modal.drafts[0].entries.length > 0);
+		assert.equal(writes, 0);
+		assert.deepEqual(vaultCalls, []);
+		assert.equal(diskCalls, 0);
+		assert.equal(plugin.settings.consentVersion, 0, 'no folder access was granted along the way');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+		for (const [n, fn] of saved) target[n] = fn;
+	}
+});

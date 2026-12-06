@@ -5,7 +5,8 @@ import { DayDraft, Entry, SOURCE_LABEL } from './types';
 export interface PreviewOptions {
 	redactionOn: boolean;
 	includeContext: boolean;
-	onWrite: (drafts: DayDraft[]) => Promise<void>;
+	/** Left out for the sample: the modal then only shows, with no way to write. */
+	onWrite?: (drafts: DayDraft[]) => Promise<void>;
 }
 
 /** What is about to be written, with redacted parts highlighted; any entry can be dropped first. */
@@ -26,19 +27,25 @@ export class PreviewModal extends Modal {
 		contentEl.empty();
 		contentEl.addClass('said-today-preview');
 		const total = this.drafts.reduce((n, d) => n + d.entries.length, 0);
-		this.setTitle(this.drafts.length === 1 ? `Said today · ${this.drafts[0].day}` : `Said today · ${this.drafts.length} days`);
+		const onWrite = this.opts.onWrite;
+		this.setTitle(!onWrite ? 'Said today · Sample' : this.drafts.length === 1 ? `Said today · ${this.drafts[0].day}` : `Said today · ${this.drafts.length} days`);
 		if (!this.opts.redactionOn) {
 			contentEl.createDiv({ cls: 'said-today-warning', text: 'Redaction is off. Keys, emails and phone numbers below will be written exactly as typed.' });
 		}
 		for (const draft of this.drafts) this.renderDay(contentEl, draft);
-		new Setting(contentEl).setClass('said-today-footer')
+		const footer = new Setting(contentEl).setClass('said-today-footer');
+		if (!onWrite) {
+			footer.addButton(b => b.setCta().setButtonText('Close').onClick(() => this.close()));
+			return;
+		}
+		footer
 			.addButton(b => b.setButtonText('Cancel').onClick(() => this.close()))
 			.addButton(b => b.setCta().setButtonText(total ? `Write ${total} ${total === 1 ? 'entry' : 'entries'}` : 'Write anyway').onClick(async () => {
 				if (this.writing) return;
 				this.writing = true;
 				b.setDisabled(true);
 				try {
-					await this.opts.onWrite(this.drafts);
+					await onWrite(this.drafts);
 					this.close();
 				} catch (error) {
 					new Notice(`The note could not be written: ${error instanceof Error ? error.message : String(error)}`);

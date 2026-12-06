@@ -6,6 +6,7 @@ import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal } from './previewModal';
 import { RenderOptions, applyBlock, renderBlock, resolveQuotes } from './render';
+import { sampleDrafts } from './sample';
 import { Scheduler } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings } from './settings';
 import { FileCache, FileRecord } from './sources/cache';
@@ -38,6 +39,7 @@ export default class SaidTodayPlugin extends Plugin {
 		this.addSettingTab(new SaidTodaySettingTab(this));
 		this.addCommand({ id: 'write-today', name: 'Write today', callback: () => void this.writeDays([this.today()]) });
 		this.addCommand({ id: 'write-day', name: 'Write a chosen day', callback: () => new DateModal(this.app, addDays(this.today(), -1), day => void this.writeDays([day])).open() });
+		this.addCommand({ id: 'sample-preview', name: 'See a sample preview', callback: () => void this.showSample() });
 		this.addCommand({ id: 'review-folders', name: 'Review folders read outside the vault', callback: () => new ConsentModal(this, null, () => undefined).open() });
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
 		this.app.workspace.onLayoutReady(() => {
@@ -108,6 +110,12 @@ export default class SaidTodayPlugin extends Plugin {
 		} else {
 			await this.writeDrafts(drafts);
 		}
+	}
+
+	/** Made-up logs bundled with the plugin, shown in the usual preview with no way to write. Needs no folder access. */
+	async showSample(): Promise<void> {
+		const drafts = await sampleDrafts(this.settings);
+		new PreviewModal(this, drafts, { redactionOn: this.settings.redact, includeContext: this.settings.includeContext }).open();
 	}
 
 	/** Layout choices from the settings; the quotation marks follow the interface language when set to auto. */
