@@ -90,7 +90,7 @@ export const DEFAULT_SETTINGS: SaidTodaySettings = {
 export const SOURCE_REASON: Record<SourceId, string> = {
 	claude: 'Claude Code keeps one .jsonl log per session here. Only the lines you typed are kept. Tool output and the replies are skipped, except the last sentence before each of your messages, which is kept as context.',
 	codex: 'Codex keeps its session logs here, most of them zstd-compressed. Only threads you opened yourself are read; reviews, sub-agents and "codex exec" runs started by scripts or other agents are skipped.',
-	chatgpt: 'A folder where you keep the ZIP files ChatGPT exports (Settings → Data controls → Export data). Only the messages you wrote are read.',
+	chatgpt: 'A folder where you keep the ZIP files ChatGPT exports (Settings → Data controls → Export data). Only the messages you wrote are kept, plus the last sentence of the reply before each, as context (turn that off under Daily note).',
 };
 
 function readPath(root: unknown, key: string): unknown {
