@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- **See a sample preview**: the command, or the button on the folder page, shows what Said Today writes using made-up logs. It needs no folder access and has no write button, so nothing is written.
+
 ## 0.2.1
 
 - Settings end with two links, *Report a problem* and *Suggest a feature*. They open the GitHub issue form with the plugin version, Obsidian version and system filled in; nothing from your vault or settings is sent.
