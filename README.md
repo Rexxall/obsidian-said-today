@@ -48,14 +48,16 @@ Enable **Settings → General → Command line interface** in Obsidian Desktop.
 
 ## What it writes
 
-One foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested in italics under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it; long titles are clipped. `[[links]]`, `#tags` and HTML in your words are escaped, so a note never gains links or tags you did not put there.
+First an index: every conversation of the day on one numbered line, with its time span, app and how many messages you sent, including conversations with no highlight below, so a busy day can still be recalled at a glance. Then one foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested in italics under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it; long titles are clipped. `[[links]]`, `#tags` and HTML in your words are escaped, so a note never gains links or tags you did not put there.
 
 Plain Markdown and Obsidian's built-in callouts, so the note reads the same in any editor and on the phone. The callouts carry `said-today` and the app as callout metadata, which Obsidian ignores on its own; while the plugin is installed, its stylesheet uses it to colour the title, tighten the spacing and give each app its own icon.
 
 ```markdown
 ## Said today
 
-*2 apps · 2 conversations · 5 messages*
+> [!abstract|said-today index]+ 2 conversations · 6 messages
+> 1. **10:00 – 01:30 (next day)** Garden plan · *Claude Code · 4 messages*
+> 2. **10:00 – 10:01** Bread starter · *ChatGPT · 2 messages*
 
 > [!abstract|said-today claude]+ Garden plan · *Claude Code · 10:00 – 01:30 (next day)*
 > - **10:00** Help me plan the tomato beds
@@ -70,15 +72,15 @@ Plain Markdown and Obsidian's built-in callouts, so the note reads the same in a
 > - **10:01** Can I keep it in the fridge?
 ```
 
-Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line then names its app and conversation. Conversations can start folded, the overview line can be turned off, and the quotation marks around your words follow the interface language (「 」 for Chinese, Japanese and Korean, none otherwise) or a fixed choice.
+Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line then names its app and conversation. Conversations can start folded, the index can be turned off, and the quotation marks around your words follow the interface language (「 」 for Chinese, Japanese and Korean, none otherwise) or a fixed choice.
 
 ## Set up
 
-To see what it writes before allowing any folder, run **Said Today: See a sample preview** (also on the folder page). It shows made-up logs and writes nothing.
+To see what it writes before allowing any folder, run **Said Today: See a sample preview** (also on the folder page). It shows made-up logs, rendered exactly as the daily note would show them, and writes nothing.
 
-1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Each source shows its folder and how many logs were found there.
+1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Nothing outside the vault is looked at before that; once a source is on, it shows its folder and how many logs were found there.
 2. **When.** The daily run time (default 23:30, while Obsidian is open), whether to catch up missed days, your time zone (empty follows the system) and when your day starts (default 04:00, so a 01:00 message belongs to the evening you wrote it).
-3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the overview line, the quotation marks, highlights or everything, how many a day, characters an entry, and whether to keep the assistant's last sentence as context.
+3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the index of the day, the quotation marks, highlights or everything, how many a day, characters an entry, and whether to keep the assistant's last sentence as context.
 4. **Redaction.** On by default. Add your own patterns, one regular expression per line, optionally `pattern => replacement`.
 
 Run **Said Today: Write today** from the command palette to try it now, or **Write a chosen day** for an earlier date.
@@ -90,8 +92,8 @@ Run **Said Today: Write today** from the command palette to try it now, or **Wri
 1. Reads the enabled sources for that day (Codex logs are also looked up for the 14 days before, since a thread is filed by the day it started).
 2. Keeps only your own words. Drops reminders, scheduled prompts, tool output, continuation summaries, sub-agent lines and messages that are only a pasted document; long pasted material keeps its opening. A message edited and sent again keeps the last version; a forked session's copy is not repeated.
 3. Picks the highlights, ten a day by default: messages that note something down ("remember this"), settle something ("from now on", "don't", "go with"), say what you like or dislike, or ask a real question. Bare replies ("ok", "continue"), links, pasted text and commands are left out, and one conversation gives at most three while others have some. Fixed word rules in English, Chinese and Japanese, run on this computer; no AI rewrites or ranks your words. Set **What to keep** to *Everything* for the full list.
-4. Redacts: OpenAI, Anthropic, Google, AWS, GitHub and Slack keys, JSON web tokens, private key blocks, database connection strings, passwords, email addresses, Chinese ID and mobile numbers, Japanese phone numbers, and your own patterns.
-5. Shows the preview. Every replacement is highlighted; the × leaves an entry out. Turning redaction off is allowed and warned about.
+4. Redacts: OpenAI, Anthropic, Google, AWS, GitHub and Slack keys, JSON web tokens, private key blocks, database connection strings, secrets in links (`?token=`), passwords (also written `pw`, `pass`, 密码, パスワード, 暗証番号), email addresses, card numbers (checked with the Luhn checksum), Chinese ID and mobile numbers, Japanese phone numbers and numbers with a country code, and your own patterns.
+5. Shows the preview. **Note** renders the section as the daily note will show it; **Entries** lists one message per row. Every replacement is highlighted in both; the × in Entries leaves an entry out. If you edited that day's section by hand since it was written, the preview says so before you replace it; with the preview turned off, such a day is left alone. Turning redaction off is allowed and warned about.
 6. Writes between `<!-- said-today:start -->` and `<!-- said-today:end -->` in that day's note, creating the note from your template when it does not exist. Everything outside the markers stays byte for byte, and running again only replaces that span. When a source could not be read, the section ends with a line saying which and why.
 
 <img src="docs/screenshots/preview.png" width="900" alt="The preview: entries grouped by day with time, tool and title; a redacted key is highlighted; each entry has a remove button">
