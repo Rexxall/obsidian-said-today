@@ -10,6 +10,10 @@
 	font-size: var(--font-ui-small);
 }
 
+.said-today-consent .said-today-consent-empty {
+	color: var(--text-faint);
+}
+
 .said-today-preview-modal {
 	width: min(760px, 92vw);
 }
@@ -201,6 +205,39 @@
 
 .callout[data-callout-metadata~="said-today"] .callout-content li > strong:first-child {
 	font-variant-numeric: tabular-nums;
+}
+
+/* The index at the top of the section: the day's track list, like the card in a cassette case.
+   The plugin's own colour (amber, from the cassette label) is used here only: the tint and the icon. */
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] {
+	--callout-color: var(--color-orange);
+	--callout-icon: lucide-cassette-tape;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol {
+	margin: var(--size-4-2) 0 0;
+	padding-inline-start: 2.4em;
+	list-style: decimal-leading-zero;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li {
+	padding-block: 1px;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li::marker {
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li > strong:first-child {
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li > em {
+	color: var(--text-muted);
+	font-style: normal;
+	white-space: nowrap;
 }
 
 /* Feedback: the last row of the settings, two quiet links to the GitHub issue forms. */

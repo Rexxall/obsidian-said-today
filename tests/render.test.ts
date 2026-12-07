@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, groupByConversation, overviewLine, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
 import { DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
@@ -48,7 +48,10 @@ test('grouped: one quote callout per conversation, in the order first spoken to,
 		START_MARK,
 		'## Said today',
 		'',
-		'*2 apps · 3 conversations · 7 messages*',
+		'> [!abstract|said-today index]+ 3 conversations · 7 messages',
+		'> 1. **10:00 – 01:30 (next day)** Garden plan · *Claude Code · 4 messages*',
+		'> 2. **10:00 – 10:01** Bread starter · *ChatGPT · 2 messages*',
+		'> 3. **12:00** Remind me which bulbs go in… · *Claude Code · 1 message*',
 		'',
 		'> [!abstract|said-today claude]+ Garden plan · *Claude Code · 10:00 – 01:30 (next day)*',
 		'> - **10:00** Help me plan the tomato beds',
@@ -68,7 +71,6 @@ test('grouped: one quote callout per conversation, in the order first spoken to,
 	].join('\n'));
 	const folded = renderBlock(draft({ entries: entries.slice(0, 1) }), grouped({ folded: true, overview: false, quotes: ['“', '”'], includeContext: false }));
 	assert.equal(folded, `${START_MARK}\n> [!abstract|said-today claude]- Garden plan · *Claude Code · 10:00*\n> - **10:00** “Help me plan the tomato beds”\n${END_MARK}`);
-	assert.equal(overviewLine(entries.slice(0, 1)), '*1 app · 1 conversation · 1 message*');
 	assert.deepEqual(groupByConversation(entries).map(c => c.entries.length), [4, 2, 1]);
 	assert.equal(conversationTitle({ source: 'codex', sessionId: 'x', title: 'garden', entries: [entry({ time: '11:00', source: 'codex' }), entry({ time: '11:00', source: 'codex' })] }), 'garden · *Codex · 11:00*');
 });
@@ -199,10 +201,34 @@ test('re-running keeps everything outside the markers byte for byte', () => {
 	assert.equal(v3.replace('v3', 'v1'), outside);
 });
 
-test('highlights: the overview counts all messages, the footer says the rest were not listed', () => {
+test('the index lists every conversation of the day, also those with no highlight below, with the whole span', () => {
 	const e = (at: number, text: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Plan', text, context: '', hasImage: false, shown: text, marks: [], contextShown: '', redactions: 0, nextDay: false });
-	const block = renderBlock(draft({ entries: [e(1, 'keep this')], omitted: 9, picked: true }), timeline({ overview: true }));
-	assert.ok(block.includes('*1 app · 1 conversation · 1 of 10 messages*'));
+	const conversations = [
+		{ source: 'claude' as const, sessionId: 's', sessionTitle: 'Plan', firstShown: 'keep this', firstTime: '10:00', lastTime: '10:40', firstNextDay: false, lastNextDay: false, messages: 6 },
+		{ source: 'codex' as const, sessionId: 'x', sessionTitle: '', firstShown: 'Write a *migration* for [[species]]', firstTime: '23:10', lastTime: '00:20', firstNextDay: false, lastNextDay: true, messages: 4 },
+	];
+	const block = renderBlock(draft({ entries: [e(1, 'keep this')], conversations, omitted: 9, picked: true }), grouped());
+	assert.ok(block.includes([
+		'> [!abstract|said-today index]+ 2 conversations · 10 messages',
+		'> 1. **10:00 – 10:40** Plan · *Claude Code · 6 messages*',
+		'> 2. **23:10 – 00:20 (next day)** Write a \\*migration\\* for \\[\\[species\\]\\] · *Codex · 4 messages*',
+	].join('\n')), block);
+	// The conversation's own title shows its whole span, not only the listed highlight.
+	assert.ok(block.includes('> [!abstract|said-today claude]+ Plan · *Claude Code · 10:00 – 10:40*'));
 	assert.ok(block.includes('*Highlights only; 9 more not listed.*'));
 	assert.ok(!block.includes('limit'));
+	// Nothing picked, but conversations happened: the index still shows them and no "nothing found" line.
+	const none = renderBlock(draft({ entries: [], conversations, omitted: 10, picked: true }), grouped());
+	assert.ok(none.includes('2 conversations') && !none.includes('Nothing you said'));
+	assert.equal(indexLines(conversations).length, 3);
+	// Turned off: no index.
+	assert.ok(!renderBlock(draft({ entries: [e(1, 'keep this')], conversations }), grouped({ overview: false })).includes('said-today index'));
+});
+
+test('an unnamed conversation is called by its first words in the index and its callout, even when they are not listed', () => {
+	const listed = entry({ sessionId: 'x', source: 'codex', sessionTitle: '', time: '11:10', shown: 'Should the rollback also restore the old index?' });
+	const conversations = [{ source: 'codex' as const, sessionId: 'x', sessionTitle: '', firstShown: 'Write a migration that renames the column', firstTime: '11:01', lastTime: '11:10', firstNextDay: false, lastNextDay: false, messages: 3 }];
+	const block = renderBlock(draft({ entries: [listed], conversations }), grouped());
+	assert.ok(block.includes('> 1. **11:01 – 11:10** Write a migration that renames the… · *Codex · 3 messages*'), block);
+	assert.ok(block.includes('> [!abstract|said-today codex]+ Write a migration that renames the… · *Codex · 11:01 – 11:10*'), block);
 });

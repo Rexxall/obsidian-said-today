@@ -8,7 +8,7 @@ import { readChatgpt } from './sources/chatgpt';
 import { readClaude } from './sources/claude';
 import { readCodex } from './sources/codex';
 import { expandHome } from './sources/fsutil';
-import { DayDraft, Entry, ParseContext, SOURCE_IDS, SourceId, SourceReport, Utterance } from './types';
+import { ConversationSummary, DayDraft, Entry, ParseContext, SOURCE_IDS, SourceId, SourceReport, Utterance } from './types';
 
 /** The part of the settings that collecting depends on. */
 export interface CollectSettings {
@@ -54,6 +54,31 @@ function excluded(u: Utterance, prefixes: string[]): boolean {
 	return prefixes.some(p => p && title.startsWith(p.toLowerCase()));
 }
 
+/** Every conversation of the day, from all its messages; titles taken from your words are redacted like the entries. */
+export function summarize(ofDay: Utterance[], rules: RedactionRule[], maxChars: number, zone: string): ConversationSummary[] {
+	const groups = new Map<string, Utterance[]>();
+	for (const u of [...ofDay].sort((a, b) => a.at - b.at)) {
+		const key = `${u.source}\n${u.sessionId}`;
+		const list = groups.get(key);
+		if (list) list.push(u); else groups.set(key, [u]);
+	}
+	return Array.from(groups.values()).map(list => {
+		const first = toEntry(list[0], rules, maxChars, zone);
+		const last = list[list.length - 1];
+		return {
+			source: first.source,
+			sessionId: first.sessionId,
+			sessionTitle: first.sessionTitle,
+			firstShown: first.shown,
+			firstTime: first.time,
+			lastTime: last.time,
+			firstNextDay: first.nextDay,
+			lastNextDay: diaryDay(last.at, zone, 0) !== last.day,
+			messages: list.length,
+		};
+	});
+}
+
 /** Turns utterances and per-source reports into one draft per requested day. */
 export function buildDrafts(days: string[], utterances: Utterance[], reports: SourceReport[], settings: CollectSettings): DayDraft[] {
 	const rules = activeRules(settings);
@@ -70,7 +95,7 @@ export function buildDrafts(days: string[], utterances: Utterance[], reports: So
 			const status = r.status === 'ok' && !entries ? 'empty' : r.status;
 			return { ...r, entries, status, detail: status === 'empty' && r.status === 'ok' ? 'nothing for this day' : r.detail };
 		});
-		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), reports: dayReports, omitted: ofDay.length - shown.length, picked };
+		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), conversations: summarize(ofDay, rules, settings.maxChars, zone), reports: dayReports, omitted: ofDay.length - shown.length, picked };
 	});
 }
 

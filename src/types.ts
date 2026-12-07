@@ -45,9 +45,26 @@ export interface Entry extends Utterance {
 	nextDay: boolean;
 }
 
+/** One conversation of the day, counted over everything you said in it, not only what is listed. */
+export interface ConversationSummary {
+	source: SourceId;
+	sessionId: string;
+	sessionTitle: string;
+	/** Your first words in it, redacted: the name of a conversation that was never named. */
+	firstShown: string;
+	firstTime: string;
+	lastTime: string;
+	/** Whether the first and last message came after midnight. */
+	firstNextDay: boolean;
+	lastNextDay: boolean;
+	messages: number;
+}
+
 export interface DayDraft {
 	day: string;
 	entries: Entry[];
+	/** Every conversation of the day in the order first spoken to; missing in drafts made by older code. */
+	conversations?: ConversationSummary[];
 	reports: SourceReport[];
 	/** Messages of the day not shown: beyond the limit, or not picked as highlights. */
 	omitted: number;

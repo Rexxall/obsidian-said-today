@@ -23,7 +23,8 @@ export class ConsentModal extends Modal {
 		for (const id of SOURCE_IDS) {
 			const path = expandHome(settings[id].path);
 			const desc = new DocumentFragment();
-			desc.createEl('code', { text: path ? shortenHome(path) : 'No folder chosen yet (set it in settings).' });
+			if (path) desc.createEl('code', { text: shortenHome(path) });
+			else desc.createSpan({ cls: 'said-today-consent-empty', text: 'No folder chosen yet; set it in settings.' });
 			desc.createEl('br');
 			desc.appendText(SOURCE_REASON[id]);
 			new Setting(contentEl).setName(SOURCE_LABEL[id]).setDesc(desc).addToggle(t => t.setValue(choice[id]).onChange(v => { choice[id] = v; }));

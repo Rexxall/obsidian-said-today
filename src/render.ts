@@ -1,4 +1,4 @@
-import { DayDraft, Entry, SOURCE_LABEL, SourceReport } from './types';
+import { ConversationSummary, DayDraft, Entry, SOURCE_LABEL, SourceReport } from './types';
 
 export const START_MARK = '<!-- said-today:start -->';
 export const END_MARK = '<!-- said-today:end -->';
@@ -15,7 +15,7 @@ export interface RenderOptions {
 	layout: Layout;
 	/** Grouped layout: conversations start folded. */
 	folded: boolean;
-	/** A quiet line counting apps, conversations and messages. */
+	/** The index at the top: every conversation of the day, numbered, with its span and message count. */
 	overview: boolean;
 	/** Opening and closing marks around your words; both empty for none. */
 	quotes: [string, string];
@@ -91,18 +91,15 @@ export function clipTitle(text: string): string {
 	return `${(space > 30 ? head.slice(0, space) : head).replace(TRAILING_PUNCTUATION, '')}…`;
 }
 
-/** The name a conversation shows: its own title, clipped and escaped, or its first words. */
-export function displayTitle(e: Pick<Entry, 'sessionTitle' | 'shown'>): string {
+/** The name a conversation shows: its own title, clipped, or its first words. Plain text, for the preview. */
+export function plainTitle(e: Pick<Entry, 'sessionTitle' | 'shown'>): string {
 	const own = tidy(e.sessionTitle);
-	return escapeTitle(own ? clipTitle(own) : fallbackTitle(e.shown));
+	return own ? clipTitle(own) : fallbackTitle(e.shown);
 }
 
-/** `3 apps · 5 conversations · 11 messages`, in italics; with highlights, `10 of 163 messages`. */
-export function overviewLine(entries: Entry[], total = entries.length): string {
-	const apps = new Set(entries.map(e => e.source)).size;
-	const conversations = new Set(entries.map(conversationKey)).size;
-	const messages = total > entries.length ? `${entries.length} of ${plural(total, 'message')}` : plural(entries.length, 'message');
-	return `*${plural(apps, 'app')} · ${plural(conversations, 'conversation')} · ${messages}*`;
+/** The same name escaped, for Markdown the plugin writes. */
+export function displayTitle(e: Pick<Entry, 'sessionTitle' | 'shown'>): string {
+	return escapeTitle(plainTitle(e));
 }
 
 export interface Conversation {
@@ -141,25 +138,61 @@ export function groupByConversation(entries: Entry[]): Conversation[] {
 export function timeSpan(entries: Entry[]): string {
 	const first = entries[0];
 	const last = entries[entries.length - 1];
-	let span = first.time;
-	if (entries.length > 1 && last.time !== first.time) span += ` – ${last.time}`;
-	if (last.nextDay) span += ' (next day)';
-	return span;
+	return span(first.time, last.time, last.nextDay);
+}
+
+function span(first: string, last: string, lastNextDay: boolean): string {
+	let text = first;
+	if (last !== first) text += ` – ${last}`;
+	if (lastNextDay) text += ' (next day)';
+	return text;
+}
+
+export const summarySpan = (s: ConversationSummary): string => span(s.firstTime, s.lastTime, s.lastNextDay);
+
+/**
+ * The day's conversations: from the draft when it has them, otherwise from the listed entries
+ * (drafts made before conversations were counted).
+ */
+export function daySummaries(draft: DayDraft): ConversationSummary[] {
+	if (draft.conversations) return draft.conversations;
+	return groupByConversation(draft.entries).map(c => {
+		const first = c.entries[0];
+		const last = c.entries[c.entries.length - 1];
+		return { source: c.source, sessionId: c.sessionId, sessionTitle: first.sessionTitle, firstShown: first.shown, firstTime: first.time, lastTime: last.time, firstNextDay: first.nextDay, lastNextDay: last.nextDay, messages: c.entries.length };
+	});
+}
+
+/**
+ * The index at the top: one numbered line per conversation of the day, every one of them even when
+ * only highlights are listed below, with its time span, app and how many messages you sent.
+ */
+export function indexLines(conversations: ConversationSummary[]): string[] {
+	const messages = conversations.reduce((n, c) => n + c.messages, 0);
+	const lines = [`> [!abstract|said-today index]+ ${plural(conversations.length, 'conversation')} · ${plural(messages, 'message')}`];
+	conversations.forEach((c, i) => {
+		lines.push(`> ${i + 1}. **${summarySpan(c)}** ${summaryTitle(c)} · *${SOURCE_LABEL[c.source]} · ${plural(c.messages, 'message')}*`);
+	});
+	return lines;
 }
 
 /** `Garden plan · *Claude Code · 10:00 – 10:05*`: the name first, the app and the span in italics after it. */
-export function conversationTitle(c: Conversation): string {
-	return `${c.title} · *${SOURCE_LABEL[c.source]} · ${timeSpan(c.entries)}*`;
+export function conversationTitle(c: Conversation, whole?: ConversationSummary): string {
+	if (!whole) return `${c.title} · *${SOURCE_LABEL[c.source]} · ${timeSpan(c.entries)}*`;
+	// Named and timed like its line in the index, from all its messages, not only the ones listed.
+	return `${summaryTitle(whole)} · *${SOURCE_LABEL[c.source]} · ${summarySpan(whole)}*`;
 }
+
+const summaryTitle = (s: ConversationSummary) => displayTitle({ sessionTitle: s.sessionTitle, shown: s.firstShown });
 
 /**
  * One foldable callout per conversation. Every item is something you said; the assistant's line, when kept,
  * is nested under the message it answered, so it reads as the reply in between. The callout carries
  * `said-today` and the source as callout metadata, which Obsidian ignores without the plugin's stylesheet.
  */
-export function conversationLines(c: Conversation, opts: RenderOptions): string[] {
+export function conversationLines(c: Conversation, opts: RenderOptions, whole?: ConversationSummary): string[] {
 	const app = SOURCE_LABEL[c.source];
-	const lines = [`> [!abstract|said-today ${c.source}]${opts.folded ? '-' : '+'} ${conversationTitle(c)}`];
+	const lines = [`> [!abstract|said-today ${c.source}]${opts.folded ? '-' : '+'} ${conversationTitle(c, whole)}`];
 	const context = (i: number) => opts.includeContext && showContext(c.entries, i);
 	const reply = (e: Entry) => `*${app}: ${escapeBody(tidy(e.contextShown))}*`;
 	// A conversation held entirely after midnight says so once, in the title.
@@ -185,12 +218,14 @@ export function entryLine(e: Entry, quotes: [string, string] = ['', ''], title =
 export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	const lines: string[] = [START_MARK];
 	if (opts.ownHeading) lines.push(opts.ownHeading, '');
-	if (!draft.entries.length) lines.push('*Nothing you said was found for this day.*');
-	else if (opts.overview) lines.push(overviewLine(draft.entries, draft.entries.length + (draft.picked ? draft.omitted : 0)), '');
+	const conversations = daySummaries(draft);
+	if (!draft.entries.length && !conversations.length) lines.push('*Nothing you said was found for this day.*');
+	else if (opts.overview) lines.push(...indexLines(conversations), '');
 	if (opts.layout === 'grouped') {
+		const whole = new Map(conversations.map(c => [conversationKey(c), c]));
 		groupByConversation(draft.entries).forEach((c, i) => {
 			if (i > 0) lines.push('');
-			lines.push(...conversationLines(c, opts));
+			lines.push(...conversationLines(c, opts, whole.get(conversationKey(c))));
 		});
 	} else {
 		const titles = new Map(groupByConversation(draft.entries).map(c => [conversationKey(c), c.title]));

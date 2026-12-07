@@ -61,3 +61,19 @@ test('highlights: picked messages in time order, the rest counted, bare replies 
 	const [both] = buildDrafts(['2026-03-10'], all, [], settings({ pick: 'highlights', highlightsPerDay: 10 }));
 	assert.deepEqual(both.entries.map(e => e.at), [2, 3]);
 });
+
+test('every conversation of the day is counted, with redacted first words, even when only highlights are kept', () => {
+	const day = '2026-03-10';
+	const at = (h: number, m = 0) => Date.UTC(2026, 2, 10, h - 9, m);
+	const all = [
+		u({ sessionId: 'a', sessionTitle: '', at: at(9), time: '09:00', text: 'my key is sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX, keep it out' }),
+		u({ sessionId: 'a', sessionTitle: '', at: at(9, 30), time: '09:30', text: 'ok' }),
+		u({ sessionId: 'b', sessionTitle: 'Garden', at: at(11), time: '11:00', text: 'continue' }),
+	];
+	const [draft] = buildDrafts([day], all, [], settings({ pick: 'highlights' }));
+	assert.deepEqual(draft.conversations?.map(c => [c.sessionId, c.firstTime, c.lastTime, c.messages]), [['a', '09:00', '09:30', 2], ['b', '11:00', '11:00', 1]]);
+	assert.ok(!JSON.stringify(draft.conversations).includes('sk-proj'));
+	assert.ok(draft.conversations?.[0].firstShown.includes('[key removed]'));
+	// "continue" is never a highlight, but its conversation still counts.
+	assert.ok(!draft.entries.some(e => e.sessionId === 'b'));
+});
