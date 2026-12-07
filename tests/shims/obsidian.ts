@@ -6,6 +6,8 @@ export function normalizePath(p: string): string {
 	return p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+|\/+$/g, '');
 }
 export class TFile {}
+export class Component { load(): void { /* nothing */ } unload(): void { /* nothing */ } }
+export const MarkdownRenderer = { render(): Promise<void> { return Promise.resolve(); } };
 export type App = unknown;
 export type SettingDefinitionItem = unknown;
 export function getLanguage(): string { return 'en'; }

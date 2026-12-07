@@ -4,7 +4,7 @@ import { ConsentModal } from './consentModal';
 import { dailyNoteConfig, ensureDailyNote } from './dailyNote';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
-import { PreviewModal } from './previewModal';
+import { PreviewModal, PreviewOptions } from './previewModal';
 import { RenderOptions, applyBlock, renderBlock, resolveQuotes } from './render';
 import { sampleDrafts } from './sample';
 import { Scheduler } from './scheduler';
@@ -106,7 +106,7 @@ export default class SaidTodayPlugin extends Plugin {
 		notice.hide();
 		await this.saveStore();
 		if (this.settings.previewBeforeWrite) {
-			new PreviewModal(this, drafts, { redactionOn: this.settings.redact, includeContext: this.settings.includeContext, onWrite: d => this.writeDrafts(d) }).open();
+			new PreviewModal(this, drafts, { ...this.previewOptions(), onWrite: d => this.writeDrafts(d) }).open();
 		} else {
 			await this.writeDrafts(drafts);
 		}
@@ -115,7 +115,13 @@ export default class SaidTodayPlugin extends Plugin {
 	/** Made-up logs bundled with the plugin, shown in the usual preview with no way to write. Needs no folder access. */
 	async showSample(): Promise<void> {
 		const drafts = await sampleDrafts(this.settings);
-		new PreviewModal(this, drafts, { redactionOn: this.settings.redact, includeContext: this.settings.includeContext }).open();
+		new PreviewModal(this, drafts, this.previewOptions()).open();
+	}
+
+	/** The preview shows the section as the note will render it (without its heading), with the note's quotation marks. */
+	previewOptions(): PreviewOptions {
+		const options = this.renderOptions('');
+		return { redactionOn: this.settings.redact, includeContext: this.settings.includeContext, quotes: options.quotes, render: draft => renderBlock(draft, options) };
 	}
 
 	/** Layout choices from the settings; the quotation marks follow the interface language when set to auto. */

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { CollectSettings, collectDays } from '../src/collect';
 import SaidTodayPlugin from '../src/main';
-import { PreviewModal, PreviewOptions } from '../src/previewModal';
+import { PreviewModal, PreviewOptions, leaveOut } from '../src/previewModal';
 import { RenderOptions, renderBlock } from '../src/render';
 import { SAMPLE_DAY, SAMPLE_DAY_START, SAMPLE_ZONE, sampleDrafts } from '../src/sample';
 import { DEFAULT_SETTINGS } from '../src/settings';
@@ -76,6 +76,10 @@ test('the sample command opens a preview with no write button and touches neithe
 		assert.equal(modal.opts.onWrite, undefined, 'the sample preview has no write action');
 		assert.equal(modal.drafts[0].day, SAMPLE_DAY);
 		assert.ok(modal.drafts[0].entries.length > 0);
+		// It opens on the note as it would be written: the index and one callout per conversation.
+		const note = modal.opts.render?.(modal.drafts[0]) ?? '';
+		assert.ok(note.includes('[!abstract|said-today index]') && note.includes('[!abstract|said-today claude]'), note);
+		assert.ok(!note.includes('## Said today'), 'the preview leaves the heading out');
 		assert.equal(writes, 0);
 		assert.deepEqual(vaultCalls, []);
 		assert.equal(diskCalls, 0);
@@ -84,4 +88,17 @@ test('the sample command opens a preview with no write button and touches neithe
 		PreviewModal.prototype.open = openBefore;
 		for (const [n, fn] of saved) target[n] = fn;
 	}
+});
+
+test('leaving out the words an unnamed conversation was called by renames it, so they leave the index too', () => {
+	const e = (sessionId: string, shown: string, sessionTitle = '') => ({ source: 'codex' as const, at: 0, day: '2026-03-10', time: '10:00', sessionId, sessionTitle, text: shown, context: '', hasImage: false, shown, marks: [], contextShown: '', redactions: 0, nextDay: false });
+	const summary = (sessionId: string, firstShown: string, sessionTitle = '') => ({ source: 'codex' as const, sessionId, sessionTitle, firstShown, firstTime: '10:00', lastTime: '10:10', firstNextDay: false, lastNextDay: false, messages: 2 });
+	const draft: DayDraft = { day: '2026-03-10', entries: [e('a', 'private words'), e('a', 'later words'), e('b', 'named one', 'Garden')], conversations: [summary('a', 'private words'), summary('b', 'named one', 'Garden')], reports: [], omitted: 0, picked: false };
+	leaveOut(draft, 0);
+	assert.equal(draft.conversations?.[0].firstShown, 'later words');
+	leaveOut(draft, 0);
+	assert.equal(draft.conversations?.[0].firstShown, '');
+	leaveOut(draft, 0);
+	assert.equal(draft.conversations?.[1].firstShown, 'named one', 'a named conversation keeps its name');
+	assert.equal(draft.entries.length, 0);
 });
