@@ -1,11 +1,11 @@
 import { Notice, Plugin, getLanguage } from 'obsidian';
 import { collectDays } from './collect';
 import { ConsentModal } from './consentModal';
-import { dailyNoteConfig, ensureDailyNote } from './dailyNote';
+import { dailyNoteConfig, dailyNotePath, ensureDailyNote } from './dailyNote';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal, PreviewOptions } from './previewModal';
-import { RenderOptions, applyBlock, renderBlock, resolveQuotes } from './render';
+import { RenderOptions, applyBlock, extractBlock, fingerprint, renderBlock, resolveQuotes } from './render';
 import { sampleDrafts } from './sample';
 import { Scheduler } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings } from './settings';
@@ -17,6 +17,8 @@ export interface Progress {
 	lastScheduledDay: string;
 	lastWrittenDay: string;
 	files: Record<string, FileRecord>;
+	/** For each day written, a fingerprint of the section as written, to notice when you edited it since. */
+	written: Record<string, string>;
 }
 
 interface Store {
@@ -24,14 +26,15 @@ interface Store {
 	progress: Progress;
 }
 
-const DEFAULT_PROGRESS: Progress = { lastScheduledDay: '', lastWrittenDay: '', files: {} };
+const DEFAULT_PROGRESS: Progress = { lastScheduledDay: '', lastWrittenDay: '', files: {}, written: {} };
+const WRITTEN_LIMIT = 120;
 const FILE_CACHE_LIMIT = 4000;
 /** The catch-up reads logs, so it waits this long after the layout is ready; startup itself reads nothing. */
 export const STARTUP_DELAY_MS = 3_000;
 
 export default class SaidTodayPlugin extends Plugin {
 	settings: SaidTodaySettings = { ...DEFAULT_SETTINGS };
-	progress: Progress = { ...DEFAULT_PROGRESS, files: {} };
+	progress: Progress = { ...DEFAULT_PROGRESS, files: {}, written: {} };
 	private scheduler = new Scheduler(this);
 
 	async onload(): Promise<void> {
@@ -63,6 +66,7 @@ export default class SaidTodayPlugin extends Plugin {
 			lastScheduledDay: typeof p?.lastScheduledDay === 'string' ? p.lastScheduledDay : '',
 			lastWrittenDay: typeof p?.lastWrittenDay === 'string' ? p.lastWrittenDay : '',
 			files: p?.files && typeof p.files === 'object' ? p.files : {},
+			written: p?.written && typeof p.written === 'object' ? p.written : {},
 		};
 	}
 
@@ -72,6 +76,8 @@ export default class SaidTodayPlugin extends Plugin {
 			paths.sort((a, b) => this.progress.files[a].mtime - this.progress.files[b].mtime);
 			for (const p of paths.slice(0, paths.length - FILE_CACHE_LIMIT)) delete this.progress.files[p];
 		}
+		const days = Object.keys(this.progress.written).sort();
+		for (const day of days.slice(0, Math.max(0, days.length - WRITTEN_LIMIT))) delete this.progress.written[day];
 		await this.saveData({ settings: this.settings, progress: this.progress } satisfies Store);
 	}
 
@@ -105,11 +111,30 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		notice.hide();
 		await this.saveStore();
+		const edited = await this.editedDays(drafts.map(d => d.day));
 		if (this.settings.previewBeforeWrite) {
-			new PreviewModal(this, drafts, { ...this.previewOptions(), onWrite: d => this.writeDrafts(d) }).open();
-		} else {
-			await this.writeDrafts(drafts);
+			new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d) }).open();
+			return;
 		}
+		// Without a preview there is no one to ask, so a section you changed by hand is left alone.
+		if (edited.length) new Notice(`Not written: ${edited.join(', ')}. You changed its Said today section since it was written; turn on Preview before writing to replace it.`);
+		const kept = drafts.filter(d => !edited.includes(d.day));
+		if (kept.length) await this.writeDrafts(kept);
+	}
+
+	/** Days whose section in the note differs from what was last written there: edited by hand since. */
+	async editedDays(days: string[]): Promise<string[]> {
+		const cfg = dailyNoteConfig(this.app);
+		const edited: string[] = [];
+		for (const day of days) {
+			const known = this.progress.written[day];
+			if (!known) continue;
+			const file = this.app.vault.getFileByPath(dailyNotePath(cfg, day));
+			if (!file) continue;
+			const block = extractBlock(await this.app.vault.cachedRead(file));
+			if (block !== null && fingerprint(block) !== known) edited.push(day);
+		}
+		return edited;
 	}
 
 	/** Made-up logs bundled with the plugin, shown in the usual preview with no way to write. Needs no folder access. */
@@ -138,6 +163,7 @@ export default class SaidTodayPlugin extends Plugin {
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
 			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
 			await this.app.vault.process(file, text => applyBlock(text, block, heading));
+			this.progress.written[draft.day] = fingerprint(block);
 			written.push(file.path);
 			if (draft.day > this.progress.lastWrittenDay) this.progress.lastWrittenDay = draft.day;
 		}

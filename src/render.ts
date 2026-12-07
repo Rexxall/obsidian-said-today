@@ -241,6 +241,23 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	return lines.join('\n');
 }
 
+/** The block between the markers, markers included, or null when the note has none. */
+export function extractBlock(note: string): string | null {
+	const start = note.indexOf(START_MARK);
+	const end = note.indexOf(END_MARK, start === -1 ? 0 : start);
+	return start !== -1 && end > start ? note.slice(start, end + END_MARK.length) : null;
+}
+
+/** A short fingerprint of a block (FNV-1a), kept to notice later edits; the text itself is never stored. */
+export function fingerprint(text: string): string {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 0x01000193) >>> 0;
+	}
+	return `${text.length.toString(36)}-${h.toString(36)}`;
+}
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Heading text without leading hashes, and the level to use when it has to be created. */

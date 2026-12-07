@@ -13,6 +13,8 @@ export interface PreviewOptions {
 	render?: (draft: DayDraft) => string;
 	/** Which view opens first; the Note view needs `render`. */
 	view?: PreviewView;
+	/** Days whose section you changed by hand since it was written; writing replaces those changes. */
+	edited?: string[];
 	/** Left out for the sample: the modal then only shows, with no way to write. */
 	onWrite?: (drafts: DayDraft[]) => Promise<void>;
 }
@@ -48,6 +50,10 @@ export class PreviewModal extends Modal {
 		if (this.opts.render) this.renderSwitch(contentEl);
 		if (!this.opts.redactionOn) {
 			contentEl.createDiv({ cls: 'said-today-warning', text: onWrite ? 'Redaction is off. Keys, emails and phone numbers below will be written exactly as typed.' : 'Redaction is off, so a real run would keep keys, emails and phone numbers exactly as typed.' });
+		}
+		const edited = this.opts.edited ?? [];
+		if (onWrite && edited.length) {
+			contentEl.createDiv({ cls: 'said-today-warning', text: `You changed the Said today section of ${edited.join(', ')} after it was written. Writing replaces it, your changes included.` });
 		}
 		const body = contentEl.createDiv({ cls: 'said-today-preview-body' });
 		for (const draft of this.drafts) this.renderDay(body, draft);

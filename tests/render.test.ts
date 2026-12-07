@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, extractBlock, fingerprint, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
 import { DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
@@ -231,4 +231,21 @@ test('an unnamed conversation is called by its first words in the index and its 
 	const block = renderBlock(draft({ entries: [listed], conversations }), grouped());
 	assert.ok(block.includes('> 1. **11:01 – 11:10** Write a migration that renames the… · *Codex · 3 messages*'), block);
 	assert.ok(block.includes('> [!abstract|said-today codex]+ Write a migration that renames the… · *Codex · 11:01 – 11:10*'), block);
+});
+
+test('a section edited by hand after it was written is noticed by its fingerprint', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	const block = renderBlock(draft({ entries: [entry({ shown: 'Help me plan' })] }), grouped({ ownHeading: '## Said today' }));
+	assert.equal(extractBlock(`# Day\n\n${block}\n\nafter`), block);
+	assert.equal(extractBlock('no markers'), null);
+	let note = `# Day\n\n${block}\n`;
+	const app = { vault: { getFileByPath: (p: string) => (p === '2026-03-10.md' ? {} : null), cachedRead: () => Promise.resolve(note) }, workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null } };
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	plugin.progress.written['2026-03-10'] = fingerprint(block);
+	assert.deepEqual(await plugin.editedDays(['2026-03-10', '2026-03-11']), []);
+	note = note.replace('Help me plan', 'Help me plan (my own note: took an hour)');
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
+	// A day written by an older version has no fingerprint and is not reported.
+	delete plugin.progress.written['2026-03-10'];
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), []);
 });
