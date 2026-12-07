@@ -4,7 +4,28 @@ export interface RedactionRule {
 	pattern: RegExp;
 	/** May use $1-style groups. */
 	replacement: string;
+	/** A further check on the match, e.g. a card checksum; a match it rejects is left as typed. */
+	accept?: (match: string) => boolean;
 }
+
+/** The Luhn checksum card numbers carry; it keeps order numbers and timestamps of the same length out. */
+export function luhn(digits: string): boolean {
+	const d = digits.replace(/\D/g, '');
+	if (d.length < 13 || d.length > 19 || /^(\d)\1+$/.test(d)) return false;
+	let sum = 0;
+	for (let i = 0; i < d.length; i++) {
+		let n = Number(d[d.length - 1 - i]);
+		if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+		sum += n;
+	}
+	return sum % 10 === 0;
+}
+
+/** Words that name a password outright; the short ones below only count before ":" or "=" or a value with a digit. */
+const PASSWORD_WORDS = 'password|passwd|passcode|pwd|密码|口令|激活码|验证码|パスワード|暗証番号';
+const SHORT_PASSWORD_WORDS = 'pass|pw|pin';
+/** The value ends at a space, at closing punctuation, or at a comma or full stop followed by a space. */
+const SECRET_VALUE = `[^\\s'"，。、；：！？）]{4,}?(?=[,.;!?]?(?:\\s|$)|[，。、；：！？）'"])`;
 
 const KEY = '[key removed]';
 
@@ -19,11 +40,17 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'github', label: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, replacement: KEY },
 	{ id: 'slack', label: 'Slack token', pattern: /\bxox[abpres]-[A-Za-z0-9-]{10,}/g, replacement: KEY },
 	{ id: 'db-url', label: 'Database connection string', pattern: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/[^\s'"`<>]+/g, replacement: '[connection string removed]' },
-	{ id: 'password', label: 'Password', pattern: /((?:password|passwd|passcode|pwd|密码|口令|激活码|验证码|パスワード)\s*(?:is|是|为|[:：=])\s*)[^\s'"，。、；：！？）]{4,}/gi, replacement: '$1[removed]' },
+	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|password|passwd|pwd|sig|signature|auth|code)=)[^&#\s'"<>]{6,}/gi, replacement: '$1[removed]' },
+	{ id: 'password', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${PASSWORD_WORDS})\\s*(?:is|是|为|は|[:：=])\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
+	{ id: 'password-short', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})\\s*[:：=]\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
+	// "pass tomato2026", "pw is hunter2": a bare space only counts when what follows looks like a secret (has a digit or a symbol).
+	{ id: 'password-bare', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${PASSWORD_WORDS}|${SHORT_PASSWORD_WORDS})\\s+(?:is\\s+)?)(?=\\S*[\\d!@#$%^&*])${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'email', label: 'Email address', pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?!(?:png|jpe?g|gif|webp|heic|mov|mp4|pdf|md)\b)[A-Za-z]{2,}/g, replacement: '[email]' },
 	{ id: 'cn-id', label: 'Chinese ID number', pattern: /(?<!\d)\d{17}[\dXx](?!\d)/g, replacement: '[ID number removed]' },
 	{ id: 'cn-phone', label: 'Chinese mobile number', pattern: /(?<![\d+])1[3-9]\d{9}(?!\d)/g, replacement: '[phone removed]' },
-	{ id: 'jp-phone', label: 'Japanese phone number', pattern: /(?<![\d-])0\d{1,4}-\d{1,4}-\d{4}(?!\d)/g, replacement: '[phone removed]' },
+	{ id: 'card', label: 'Card number', pattern: /(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])/g, replacement: '[card number removed]', accept: luhn },
+	{ id: 'intl-phone', label: 'Phone number with a country code', pattern: /(?<![\w+])\+\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?)?\d{1,4}[ -]\d{2,4}[ -]?\d{3,4}(?!\d)/g, replacement: '[phone removed]' },
+	{ id: 'jp-phone', label: 'Japanese phone number', pattern: /(?<![\d-])(?:0\d{1,4}-\d{1,4}-\d{4}|\(0\d{1,4}\) ?\d{1,4}-\d{4}|0[789]0\d{8})(?!\d)/g, replacement: '[phone removed]' },
 ];
 
 /**
@@ -77,7 +104,7 @@ export function redact(text: string, rules: RedactionRule[]): Redacted {
 			let last = 0;
 			for (const m of seg.text.matchAll(re)) {
 				const start = m.index ?? 0;
-				if (!m[0]) continue;
+				if (!m[0] || (rule.accept && !rule.accept(m[0]))) continue;
 				if (start > last) next.push({ text: seg.text.slice(last, start), marked: false });
 				next.push({ text: expand(rule.replacement, m), marked: true });
 				count++;

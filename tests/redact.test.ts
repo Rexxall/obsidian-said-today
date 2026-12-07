@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BUILTIN_RULES, parseCustomRules, redact } from '../src/redact';
+import { BUILTIN_RULES, luhn, parseCustomRules, redact } from '../src/redact';
 
 const run = (text: string) => redact(text, BUILTIN_RULES);
 
@@ -34,6 +34,24 @@ test('private key blocks, passwords, emails, ID and phone numbers', () => {
 	assert.equal(run('电话 13812345678').text, '电话 [phone removed]');
 	assert.equal(run('call 03-1234-5678 or 090-1234-5678').text, 'call [phone removed] or [phone removed]');
 	assert.equal(run('order 1234567890123').text, 'order 1234567890123');
+});
+
+test('card numbers pass a checksum; phones with a country code; passwords in more forms; secrets in links', () => {
+	assert.equal(run('card 4111 1111 1111 1111 exp 12/29').text, 'card [card number removed] exp 12/29');
+	assert.equal(run('5555-5555-5555-4444').text, '[card number removed]');
+	assert.equal(run('order 2026120712345678 shipped').text, 'order 2026120712345678 shipped');
+	assert.ok(luhn('4111111111111111') && !luhn('4111111111111112') && !luhn('0000000000000000'));
+	assert.equal(run('call +81 90-1234-5678 or (03) 1234-5678').text, 'call [phone removed] or [phone removed]');
+	assert.equal(run('mobile 09012345678').text, 'mobile [phone removed]');
+	assert.equal(run('password: tomato-2026, check it').text, 'password: [removed], check it');
+	assert.equal(run('pw is hunter2 ok').text, 'pw is [removed] ok');
+	assert.equal(run('login admin / pass tomato2026').text, 'login admin / pass [removed]');
+	assert.equal(run('パスワードは abc-999 です').text, 'パスワードは [removed] です');
+	assert.equal(run('暗証番号は 4821 です').text, '暗証番号は [removed] です');
+	assert.equal(run('pin: 4821').text, 'pin: [removed]');
+	assert.equal(run('https://example.com/reset?token=abcdef1234567890&lang=en').text, 'https://example.com/reset?token=[removed]&lang=en');
+	// Ordinary words stay.
+	for (const plain of ['the bus pass is valid', 'pass the salt', 'pin it to the top', 'my password is ok', 'see https://x.com/?code=1']) assert.equal(run(plain).text, plain);
 });
 
 test('replaced text is never scanned again and marks line up', () => {
