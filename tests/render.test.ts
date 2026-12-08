@@ -223,6 +223,10 @@ test('the index lists every conversation of the day, also those with no highligh
 	assert.equal(indexLines(conversations).length, 3);
 	// Turned off: no index.
 	assert.ok(!renderBlock(draft({ entries: [e(1, 'keep this')], conversations }), grouped({ overview: false })).includes('said-today index'));
+	// Turned off with the overview line on, as for users upgrading from 0.3.0: the old one-line count.
+	const counted = renderBlock(draft({ entries: [e(1, 'keep this')], conversations, omitted: 9, picked: true }), grouped({ overview: false, countLine: true }));
+	assert.ok(counted.includes('*1 app · 1 conversation · 1 of 10 messages*') && !counted.includes('said-today index'), counted);
+	assert.ok(!renderBlock(draft({ entries: [e(1, 'keep this')], conversations }), grouped({ countLine: true })).includes(' app · '), 'the index replaces the count line');
 });
 
 test('an unnamed conversation is called by its first words in the index and its callout, even when they are not listed', () => {

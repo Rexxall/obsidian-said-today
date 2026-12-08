@@ -72,7 +72,7 @@ Plain Markdown and Obsidian's built-in callouts, so the note reads the same in a
 > - **10:01** Can I keep it in the fridge?
 ```
 
-Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line then names its app and conversation. Conversations can start folded, the index can be turned off, and the quotation marks around your words follow the interface language (「 」 for Chinese, Japanese and Korean, none otherwise) or a fixed choice.
+Prefer one flat list in time order? Switch **Layout** to *Timeline*; each line then names its app and conversation. Conversations can start folded, the index can be turned off (it starts on for new installs and off when you upgrade from 0.3.0 or earlier, so a note you know keeps its look; your one-line overview stays), and the quotation marks around your words follow the interface language (「 」 for Chinese, Japanese and Korean, none otherwise) or a fixed choice.
 
 ## Set up
 

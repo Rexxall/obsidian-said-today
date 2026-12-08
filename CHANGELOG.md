@@ -1,13 +1,16 @@
 # Changelog
 
-## 0.3.0
+## Unreleased
 
-- **Index of the day** at the top of the section: every conversation on one numbered line with its time span, app and how many messages you sent, including those with no highlight below. It replaces the overview line (same setting). Each conversation's title now shows its whole time span and the same name as in the index.
+- **Index of the day** at the top of the section: every conversation on one numbered line with its time span, app and how many messages you sent, including those with no highlight below. It is on for new installs; when you upgrade, it starts off and your overview line stays, so the note keeps its look until you turn the index on. Each conversation's title now shows its whole time span and the same name as in the index.
 - **The preview shows the note**: the *Note* view renders the section exactly as the daily note will, redactions highlighted; *Entries* keeps the one-per-row list with the ×. The sample opens on *Note*. The write button stays in view on long days, and the quotation marks follow your setting.
 - **Hand edits are not lost silently**: when a day's section was changed by hand since it was written, the preview says so before replacing it; without a preview that day is skipped with a notice.
 - **Redaction** also catches card numbers (Luhn-checked), phone numbers with a country code, Japanese landlines in parentheses and mobiles without hyphens, `pw` / `pass` / パスワード / 暗証番号 passwords, and `?token=`-style secrets in links.
 - **Highlights** count "do not …" and "remember to …", and a follow-up repeated across sessions ("and the lint warning?") is kept once.
 - Settings no longer look into a source's folder before you turn that source on.
+
+## 0.3.0
+
 - **See a sample preview**: the command, or the button on the folder page, shows what Said Today writes using made-up logs. It needs no folder access and has no write button, so nothing is written.
 
 ## 0.2.1

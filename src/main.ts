@@ -8,7 +8,7 @@ import { PreviewModal, PreviewOptions } from './previewModal';
 import { RenderOptions, applyBlock, extractBlock, fingerprint, renderBlock, resolveQuotes } from './render';
 import { sampleDrafts } from './sample';
 import { Scheduler } from './scheduler';
-import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings } from './settings';
+import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings, migrateSettings } from './settings';
 import { FileCache, FileRecord } from './sources/cache';
 import { DayDraft } from './types';
 
@@ -68,6 +68,7 @@ export default class SaidTodayPlugin extends Plugin {
 			files: p?.files && typeof p.files === 'object' ? p.files : {},
 			written: p?.written && typeof p.written === 'object' ? p.written : {},
 		};
+		if (migrateSettings(this.settings, raw)) await this.saveStore();
 	}
 
 	async saveStore(): Promise<void> {
@@ -152,7 +153,7 @@ export default class SaidTodayPlugin extends Plugin {
 	/** Layout choices from the settings; the quotation marks follow the interface language when set to auto. */
 	renderOptions(ownHeading: string): RenderOptions {
 		const s = this.settings;
-		return { ownHeading, includeContext: s.includeContext, maxPerDay: s.maxPerDay, layout: s.layout, folded: s.foldConversations, overview: s.overviewLine, quotes: resolveQuotes(s.quotes, getLanguage()) };
+		return { ownHeading, includeContext: s.includeContext, maxPerDay: s.maxPerDay, layout: s.layout, folded: s.foldConversations, overview: s.dayIndex, countLine: s.overviewLine, quotes: resolveQuotes(s.quotes, getLanguage()) };
 	}
 
 	async writeDrafts(drafts: DayDraft[]): Promise<void> {

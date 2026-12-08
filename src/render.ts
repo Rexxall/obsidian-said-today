@@ -17,6 +17,8 @@ export interface RenderOptions {
 	folded: boolean;
 	/** The index at the top: every conversation of the day, numbered, with its span and message count. */
 	overview: boolean;
+	/** When the index is off: one italic line counting apps, conversations and messages. */
+	countLine?: boolean;
 	/** Opening and closing marks around your words; both empty for none. */
 	quotes: [string, string];
 }
@@ -148,6 +150,14 @@ function span(first: string, last: string, lastNextDay: boolean): string {
 	return text;
 }
 
+/** `3 apps · 5 conversations · 11 messages`, in italics; with highlights, `10 of 163 messages`. */
+export function overviewLine(entries: Entry[], total = entries.length): string {
+	const apps = new Set(entries.map(e => e.source)).size;
+	const conversations = new Set(entries.map(conversationKey)).size;
+	const messages = total > entries.length ? `${entries.length} of ${plural(total, 'message')}` : plural(entries.length, 'message');
+	return `*${plural(apps, 'app')} · ${plural(conversations, 'conversation')} · ${messages}*`;
+}
+
 export const summarySpan = (s: ConversationSummary): string => span(s.firstTime, s.lastTime, s.lastNextDay);
 
 /**
@@ -221,6 +231,7 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	const conversations = daySummaries(draft);
 	if (!draft.entries.length && !conversations.length) lines.push('*Nothing you said was found for this day.*');
 	else if (opts.overview) lines.push(...indexLines(conversations), '');
+	else if (opts.countLine) lines.push(overviewLine(draft.entries, draft.entries.length + (draft.picked ? draft.omitted : 0)), '');
 	if (opts.layout === 'grouped') {
 		const whole = new Map(conversations.map(c => [conversationKey(c), c]));
 		groupByConversation(draft.entries).forEach((c, i) => {

@@ -34,6 +34,9 @@ export interface SaidTodaySettings {
 	heading: string;
 	layout: Layout;
 	foldConversations: boolean;
+	/** The numbered index of the day's conversations at the top of the section. */
+	dayIndex: boolean;
+	/** The one-line count at the top, used when the index is off. */
 	overviewLine: boolean;
 	quotes: QuoteStyle;
 	includeContext: boolean;
@@ -72,6 +75,7 @@ export const DEFAULT_SETTINGS: SaidTodaySettings = {
 	heading: '',
 	layout: 'grouped',
 	foldConversations: false,
+	dayIndex: true,
 	overviewLine: true,
 	quotes: 'auto',
 	includeContext: true,
@@ -106,6 +110,19 @@ function writePath(root: object, key: string, value: unknown): void {
 
 const LIST_KEYS = new Set(['skipPrefixes', 'excludeTitles', 'customRedactions', 'skipReplies']);
 const toLines = (value: unknown) => (typeof value === 'string' ? value.split('\n').map(l => l.trim()).filter(Boolean) : []);
+
+/**
+ * Settings saved by a version without the index (0.3.0 and before) lack `dayIndex`: those users keep the note
+ * they know, so the index starts off for them. A fresh install has no saved data and gets the default, on.
+ * Returns true when the stored settings were changed and should be saved once.
+ */
+export function migrateSettings(settings: SaidTodaySettings, stored: unknown): boolean {
+	if (stored === null || stored === undefined) return false;
+	const saved = (stored as { settings?: unknown }).settings;
+	if (saved && typeof saved === 'object' && 'dayIndex' in saved) return false;
+	settings.dayIndex = false;
+	return true;
+}
 
 /** Fills missing keys, including inside the per-source objects, after a load or an upgrade. */
 export function mergeSettings(stored: unknown): SaidTodaySettings {
@@ -159,7 +176,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 		if (key === 'redact' && value === false) new Notice('Redaction is off: keys, emails and phone numbers will be written exactly as typed.');
 		writePath(settings, key, LIST_KEYS.has(key) ? toLines(value) : value);
 		await this.plugin.saveSettings();
-		if (key.endsWith('.path') || key.endsWith('.enabled') || key === 'redact' || key === 'customRedactions' || key === 'timeZone') this.update();
+		if (key.endsWith('.path') || key.endsWith('.enabled') || key === 'redact' || key === 'customRedactions' || key === 'timeZone' || key === 'dayIndex') this.update();
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -216,7 +233,8 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					{ name: 'Write under heading', desc: 'Empty adds a "Said today" section at the end. Only the part between the Said Today markers is ever rewritten.', control: { type: 'text', key: 'heading', placeholder: 'Leave empty to append' } },
 					{ name: 'Layout', desc: 'By conversation: one foldable callout per conversation, titled with its name, app and time span. Timeline: one flat list in time order, each line naming its app and conversation.', control: { type: 'dropdown', key: 'layout', options: { grouped: 'By conversation', timeline: 'Timeline' } } },
 					{ name: 'Start conversations folded', desc: 'Only the titles show until you open one. Applies to the layout by conversation.', control: { type: 'toggle', key: 'foldConversations' } },
-					{ name: 'Index of the day', desc: 'A numbered list at the top: every conversation of the day with its time span and how many messages you sent, including those with no highlight below.', control: { type: 'toggle', key: 'overviewLine' } },
+					{ name: 'Index of the day', desc: 'A numbered list at the top of every conversation of the day, with its time span and how many messages you sent.', control: { type: 'toggle', key: 'dayIndex' } },
+					...(s.dayIndex ? [] : [{ name: 'Overview line', desc: 'Counts apps, conversations and messages at the top of the section.', control: { type: 'toggle' as const, key: 'overviewLine' } }]),
 					{ name: 'Quotation marks around your words', desc: 'Auto uses 「 」 for Chinese, Japanese and Korean interfaces and none otherwise.', control: { type: 'dropdown', key: 'quotes', options: { auto: 'Auto', none: 'None', corner: '「 」', curly: '“ ”' } } },
 					{ name: 'Include what the assistant had just said', desc: 'The end of the reply before each of your messages, shortened to 120 characters, placed above the words that answered it.', control: { type: 'toggle', key: 'includeContext' } },
 					{ name: 'What to keep', desc: 'Highlights keeps the messages that ask, decide, say what you like or dislike, or ask to note something, and drops bare replies, links, pasted text and commands. No AI: fixed word rules, run on this computer.', control: { type: 'dropdown', key: 'pick', options: { highlights: 'Highlights', all: 'Everything' } } },
