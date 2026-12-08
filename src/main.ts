@@ -36,6 +36,8 @@ export default class SaidTodayPlugin extends Plugin {
 	settings: SaidTodaySettings = { ...DEFAULT_SETTINGS };
 	progress: Progress = { ...DEFAULT_PROGRESS, files: {}, written: {} };
 	private scheduler = new Scheduler(this);
+	/** Days shown in a preview that is still open, so a catch-up and a manual run do not stack two previews of one day. */
+	private previewing = new Set<string>();
 
 	async onload(): Promise<void> {
 		await this.loadStore();
@@ -101,12 +103,21 @@ export default class SaidTodayPlugin extends Plugin {
 			new Notice('Turn on at least one source in the plugin settings first.');
 			return;
 		}
+		if (this.settings.previewBeforeWrite) {
+			const open = days.filter(d => this.previewing.has(d));
+			if (open.length) new Notice(`The preview of ${open.join(', ')} is already open.`);
+			days = days.filter(d => !this.previewing.has(d));
+			if (!days.length) return;
+			for (const d of days) this.previewing.add(d);
+		}
+		const release = () => { for (const d of days) this.previewing.delete(d); };
 		const notice = new Notice(`Reading ${days.length === 1 ? days[0] : `${days.length} days`}…`, 0);
 		let drafts: DayDraft[];
 		try {
 			drafts = await collectDays(days, this.settings, this.fileCache());
 		} catch (error) {
 			notice.hide();
+			release();
 			new Notice(`The logs could not be read: ${error instanceof Error ? error.message : String(error)}`);
 			return;
 		}
@@ -114,7 +125,7 @@ export default class SaidTodayPlugin extends Plugin {
 		await this.saveStore();
 		const edited = await this.editedDays(drafts.map(d => d.day));
 		if (this.settings.previewBeforeWrite) {
-			new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d) }).open();
+			new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d), onClose: release }).open();
 			return;
 		}
 		// Without a preview there is no one to ask, so a section you changed by hand is left alone.

@@ -17,6 +17,8 @@ export interface PreviewOptions {
 	edited?: string[];
 	/** Left out for the sample: the modal then only shows, with no way to write. */
 	onWrite?: (drafts: DayDraft[]) => Promise<void>;
+	/** Called once when the preview closes, written or not. */
+	onClose?: () => void;
 }
 
 /**
@@ -165,6 +167,7 @@ export class PreviewModal extends Modal {
 	}
 
 	onClose(): void {
+		this.opts.onClose?.();
 		this.markdown?.unload();
 		this.markdown = null;
 		this.contentEl.empty();

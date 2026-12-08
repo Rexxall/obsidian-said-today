@@ -102,3 +102,24 @@ test('leaving out the words an unnamed conversation was called by renames it, so
 	assert.equal(draft.conversations?.[1].firstShown, 'named one', 'a named conversation keeps its name');
 	assert.equal(draft.entries.length, 0);
 });
+
+test('a day already in an open preview is not previewed a second time until that preview closes', async () => {
+	const app = { workspace: { onLayoutReady: () => undefined } };
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function (this: PreviewModal) { opened.push(this); };
+	try {
+		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		plugin.stored = { settings: { consentVersion: 1, claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
+		await plugin.loadStore();
+		plugin.editedDays = () => Promise.resolve([]);
+		await plugin.writeDays([SAMPLE_DAY]);
+		await plugin.writeDays([SAMPLE_DAY]);
+		assert.equal(opened.length, 1, 'the second run finds the day already in a preview');
+		(opened[0] as unknown as { opts: PreviewOptions }).opts.onClose?.();
+		await plugin.writeDays([SAMPLE_DAY]);
+		assert.equal(opened.length, 2, 'once it is closed the day can be previewed again');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
+});
