@@ -188,7 +188,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 		const claude = allowed('claude') ? probeClaude(expandHome(s.claude.path)) : null;
 		const codex = allowed('codex') ? probeCodex(expandHome(s.codex.path)) : null;
 		const chatgpt = allowed('chatgpt') ? probeChatgpt(expandHome(s.chatgpt.path)) : { exists: false, exports: 0, accounts: [] as string[] };
-		const found = (exists: boolean, n: number, what: string) => (exists ? `${n} ${what} found.` : 'Folder not found.');
+		const found = (exists: boolean, n: number, what: string) => (exists ? `${n} ${n === 1 ? what.replace(/s$/, '') : what} found.` : 'Folder not found.');
 		const notYet = 'Not read until you turn it on.';
 		const accountOptions: Record<string, string> = { '': chatgpt.accounts.length > 1 ? 'Choose an account…' : 'The only account in the folder' };
 		for (const a of chatgpt.accounts) accountOptions[a] = a;

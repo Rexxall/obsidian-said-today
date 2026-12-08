@@ -67,6 +67,17 @@
 	background-color: var(--modal-background, var(--background-primary));
 }
 
+/* Content scrolling under the button fades out instead of being cut by a hard edge. */
+.modal.said-today-preview-modal .setting-item.said-today-footer::before {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	bottom: 100%;
+	height: var(--size-4-6);
+	background: linear-gradient(to bottom, transparent, var(--modal-background, var(--background-primary)));
+	pointer-events: none;
+}
+
 .said-today-warning {
 	margin-bottom: var(--size-4-4);
 	padding: var(--size-4-2) var(--size-4-3);
@@ -240,7 +251,6 @@
 	font-style: normal;
 	font-weight: var(--font-normal);
 	color: var(--text-muted);
-	white-space: nowrap;
 }
 
 .callout[data-callout-metadata~="said-today"] .callout-content > ul {
@@ -250,7 +260,8 @@
 /* The assistant's line: set apart by colour and size, upright, since Chinese and Japanese have no true italic.
    The second selector is its line at the top of a conversation, when the message it led to was not listed. */
 .callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em,
-.callout[data-callout-metadata~="said-today"] .callout-content > ul > li > em:first-child {
+.callout[data-callout-metadata~="said-today"] .callout-content > ul > li > em:first-child,
+.callout[data-callout-metadata~="said-today"] .callout-content > ul > li > .list-bullet:first-child + em {
 	color: var(--text-muted);
 	font-size: var(--font-smaller);
 	font-style: normal;
@@ -290,7 +301,6 @@
 .callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li > em {
 	color: var(--text-muted);
 	font-style: normal;
-	white-space: nowrap;
 }
 
 /* Feedback: the last row of the settings, two quiet links to the GitHub issue forms. */
