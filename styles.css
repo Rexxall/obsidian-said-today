@@ -247,9 +247,13 @@
 	margin: var(--size-4-2) 0 0;
 }
 
-.callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em {
+/* The assistant's line: set apart by colour and size, upright, since Chinese and Japanese have no true italic.
+   The second selector is its line at the top of a conversation, when the message it led to was not listed. */
+.callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em,
+.callout[data-callout-metadata~="said-today"] .callout-content > ul > li > em:first-child {
 	color: var(--text-muted);
 	font-size: var(--font-smaller);
+	font-style: normal;
 }
 
 .callout[data-callout-metadata~="said-today"] .callout-content li > strong:first-child {
