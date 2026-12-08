@@ -9,6 +9,7 @@
 - **Highlights** count "do not …" and "remember to …", and a follow-up repeated across sessions ("and the lint warning?") is kept once.
 - Settings no longer look into a source's folder before you turn that source on.
 - A day already shown in an open preview is not previewed again (a catch-up and a manual run used to stack two previews of one day).
+- In a narrow pane, conversation titles and index lines wrap instead of running past the edge.
 - The assistant's line under your message is set upright in a muted, smaller type, which reads better in Chinese and Japanese than a slanted one; the same at the top of a conversation.
 
 ## 0.3.0
