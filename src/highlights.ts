@@ -11,9 +11,9 @@ export const BUILTIN_ACKS = [
 ];
 
 /** Asks to keep something: "note this down". */
-const NOTE = /记一下|记下来|记下|记住|记成经验|存一下|收藏|remember (this|that)|note (this|that)|write (this|that) down|メモして|覚えて|記録して/i;
+const NOTE = /记一下|记下来|记下|记住|记成经验|存一下|收藏|remember (this|that|to)|note (this|that|it) down|note (this|that)|write (this|that|it) down|don'?t forget|keep in mind|メモして|覚えて|記録して/i;
 /** Settles something: a choice, a rule, a "don't". */
-const DECIDE = /就这样|就这么|就用|改成|换成|决定|定了|按这个|照这个|以后|从现在|今后|一律|不要|别再|别用|别加|别改|别让|不用再|必须|一定要|只要|let'?s go with|go with|from now on|don'?t|never|always|instead|にしよう|にする|やめて|しないで|これで行/i;
+const DECIDE = /就这样|就这么|就用|改成|换成|决定|定了|按这个|照这个|以后|从现在|今后|一律|不要|别再|别用|别加|别改|别让|不用再|必须|一定要|只要|let'?s go with|go with|from now on|don'?t|do not|never|always|instead|にしよう|にする|やめて|しないで|これで行/i;
 /** Says how it feels: likes, dislikes, wishes, opinions. */
 const FEEL = /喜欢|不错|好看|难看|丑|烦|讨厌|满意|失望|舒服|别扭|难用|好用|太.{1,4}了|感觉|我觉得|我想要|我希望|希望|我要的是|我需要|其实|关键是|\blove\b|\bhate\b|like (it|this|that)|ugly|annoying|i want|i wish|i think|i feel|i prefer|好き|嫌い|いい感じ|微妙|と思う|ほしい/i;
 const QUESTION = /[?？]|吗|呢|为啥|为什么|怎么|什么|咋|哪|是不是|能不能|会不会|有没有|^(why|how|what|which|should|could|can|is|are|does|do)\b|なぜ|どう|ですか|かな/i;
@@ -74,17 +74,24 @@ export function pickHighlights<T extends Pick<Utterance, 'source' | 'sessionId' 
 	const perConversation = new Map<string, number>();
 	const chosen: typeof ranked = [];
 	const held: typeof ranked = [];
+	const said = new Set<string>();
 	for (const c of ranked) {
 		if (chosen.length >= max) break;
+		// The same words said again (a stock follow-up in several sessions) count once.
+		const words = bare(c.u.text);
+		if (said.has(words)) continue;
 		const key = `${c.u.source}\n${c.u.sessionId}`;
 		const n = perConversation.get(key) ?? 0;
 		if (n >= PER_CONVERSATION) { held.push(c); continue; }
 		perConversation.set(key, n + 1);
+		said.add(words);
 		chosen.push(c);
 	}
 	// A quiet day with one long conversation still fills up.
 	for (const c of held) {
 		if (chosen.length >= max) break;
+		if (said.has(bare(c.u.text))) continue;
+		said.add(bare(c.u.text));
 		chosen.push(c);
 	}
 	return chosen.sort((a, b) => a.u.at - b.u.at || a.index - b.index).map(c => c.u);

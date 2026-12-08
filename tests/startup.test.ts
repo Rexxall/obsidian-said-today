@@ -56,3 +56,28 @@ test('loading reads no files and schedules the catch-up only after the layout is
 		disk.restore();
 	}
 });
+
+test('the index of the day: on for a fresh install, off once for settings saved before it existed, kept when already set', async () => {
+	const load = async (stored: unknown) => {
+		const { app } = fakeApp();
+		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		plugin.stored = stored;
+		await plugin.loadStore();
+		return plugin;
+	};
+	const fresh = await load(null);
+	assert.equal(fresh.settings.dayIndex, true);
+	assert.equal(fresh.stored, null, 'a fresh install writes nothing at load');
+
+	const upgraded = await load({ settings: { consentVersion: 1, overviewLine: true }, progress: {} });
+	assert.equal(upgraded.settings.dayIndex, false);
+	assert.equal(upgraded.settings.overviewLine, true, 'the overview line they had stays');
+	assert.equal((upgraded.stored as { settings: { dayIndex: boolean } }).settings.dayIndex, false, 'saved once, so the next load does not migrate again');
+	const again = await load(upgraded.stored);
+	assert.equal(again.settings.dayIndex, false);
+
+	const turnedOn = await load({ settings: { dayIndex: true }, progress: {} });
+	assert.equal(turnedOn.settings.dayIndex, true);
+	const turnedOff = await load({ settings: { dayIndex: false }, progress: {} });
+	assert.equal(turnedOff.settings.dayIndex, false);
+});

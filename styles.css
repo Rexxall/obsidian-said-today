@@ -10,8 +10,72 @@
 	font-size: var(--font-ui-small);
 }
 
+.said-today-consent .said-today-consent-empty {
+	color: var(--text-faint);
+}
+
 .said-today-preview-modal {
 	width: min(760px, 92vw);
+}
+
+.said-today-preview .said-today-switch {
+	display: inline-flex;
+	gap: 2px;
+	margin-bottom: var(--size-4-3);
+	padding: 2px;
+	border-radius: var(--radius-m);
+	background-color: var(--background-modifier-hover);
+}
+
+.said-today-preview .said-today-switch button.said-today-switch-option {
+	height: auto;
+	padding: var(--size-4-1) var(--size-4-3);
+	border: 0;
+	border-radius: var(--radius-s);
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+
+.said-today-preview .said-today-switch button.said-today-switch-option.is-active {
+	background-color: var(--background-primary);
+	box-shadow: var(--shadow-s);
+	color: var(--text-normal);
+}
+
+.said-today-preview .said-today-switch button.said-today-switch-option:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 1px;
+}
+
+.said-today-preview .said-today-note {
+	font-size: var(--font-text-size);
+}
+
+.said-today-preview .said-today-note > :first-child {
+	margin-top: var(--size-4-2);
+}
+
+/* The write button stays in reach while a long day scrolls. */
+.modal.said-today-preview-modal .setting-item.said-today-footer {
+	position: sticky;
+	bottom: calc(var(--size-4-4) * -1);
+	margin-bottom: calc(var(--size-4-4) * -1);
+	padding-bottom: var(--size-4-4);
+	background-color: var(--modal-background, var(--background-primary));
+}
+
+/* Content scrolling under the button fades out instead of being cut by a hard edge. */
+.modal.said-today-preview-modal .setting-item.said-today-footer::before {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	bottom: 100%;
+	height: var(--size-4-6);
+	background: linear-gradient(to bottom, transparent, var(--modal-background, var(--background-primary)));
+	pointer-events: none;
 }
 
 .said-today-warning {
@@ -187,20 +251,56 @@
 	font-style: normal;
 	font-weight: var(--font-normal);
 	color: var(--text-muted);
-	white-space: nowrap;
 }
 
 .callout[data-callout-metadata~="said-today"] .callout-content > ul {
 	margin: var(--size-4-2) 0 0;
 }
 
-.callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em {
+/* The assistant's line: set apart by colour and size, upright, since Chinese and Japanese have no true italic.
+   The second selector is its line at the top of a conversation, when the message it led to was not listed. */
+.callout[data-callout-metadata~="said-today"] .callout-content li > ul > li > em,
+.callout[data-callout-metadata~="said-today"] .callout-content > ul > li > em:first-child,
+.callout[data-callout-metadata~="said-today"] .callout-content > ul > li > .list-bullet:first-child + em {
 	color: var(--text-muted);
 	font-size: var(--font-smaller);
+	font-style: normal;
 }
 
 .callout[data-callout-metadata~="said-today"] .callout-content li > strong:first-child {
 	font-variant-numeric: tabular-nums;
+}
+
+/* The index at the top of the section: the day's track list, like the card in a cassette case.
+   The plugin's own colour (amber, from the cassette label) is used here only: the tint and the icon. */
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] {
+	--callout-color: color-mix(in srgb, var(--color-orange) 55%, var(--color-yellow));
+	--callout-icon: lucide-cassette-tape;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol {
+	margin: var(--size-4-2) 0 0;
+	padding-inline-start: 2.4em;
+	list-style: decimal-leading-zero;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li {
+	padding-block: 1px;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li::marker {
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li > strong:first-child {
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+.callout[data-callout-metadata~="said-today"][data-callout-metadata~="index"] .callout-content > ol > li > em {
+	color: var(--text-muted);
+	font-style: normal;
 }
 
 /* Feedback: the last row of the settings, two quiet links to the GitHub issue forms. */

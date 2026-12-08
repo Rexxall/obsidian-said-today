@@ -36,3 +36,12 @@ test('the pick keeps the best, spreads across conversations, fills up, and retur
 	assert.equal(pickHighlights(long, 5).length, 5);
 	assert.equal(pickHighlights([...long, ...other], 0).length, 7);
 });
+
+test('"do not" and "remember to" count; the same follow-up in several sessions is kept once', () => {
+	assert.ok((highlightScore('Fix it on the client side, do not touch the API') ?? 0) >= 3);
+	assert.ok((highlightScore('Cache it, and remember to note the change in the changelog') ?? 0) >= 5);
+	const all = [1, 2, 3, 4, 5].map(i => u('and the lint warning?', i, `s${i}`)).concat([u('Why does the build take four minutes now?', 6, 'b')]);
+	const picked = pickHighlights(all, 10);
+	assert.equal(picked.filter(p => p.text === 'and the lint warning?').length, 1);
+	assert.equal(picked.length, 2);
+});
