@@ -1,17 +1,14 @@
-<div align="center">
-
-# Said Today（今日所言）
-
-**你今天在 Claude Code、Codex、ChatGPT 里说过的话，晚上自动写进当天的日记。只收你自己打的字，全在本机，不要密钥。**
-
-[English →](README.md)
+<p align="right"><a href="README.md">English</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/daily-note-dark.png">
-  <img src="docs/screenshots/daily-note.png" width="900" alt="日记里的 Said today 一段：一行总览，然后每段对话一个可折叠的 callout，标题是对话名、应用和时间段，里面是时间和你打的原话">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Said Today：一盘磁带，标签上是日记里的 Said today 一节">
 </picture>
 
-</div>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，密钥已经去掉；日记里的 Said today 一节，每段对话一个折叠块；展开一段对话，每句前面是时间">
+</picture>
 
 ## 和别家的区别
 
@@ -51,9 +48,9 @@
 
 ## 写成什么样
 
-先是一份索引：当天每段对话一行，带编号、时间段、应用和你发了几条，没有重点被挑中的对话也列上，再忙的一天也能一眼想起来。然后每段对话一个可折叠的 callout，标题先是对话名，再是应用和时间段；里面一句话一条，只有时间和你的原话。开着“带 AI 刚说的那句”时，那句用斜体缩进在它回答的那句下面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。没起名的对话用你在里面说的第一句话的开头几个词，太长的标题会截短。原话里的 `[[链接]]`、`#标签` 和 HTML 都会转义，日记不会凭空多出链接或标签。
+先是一份索引：当天每段对话一行，带编号、时间段、应用和你发了几条，没有重点被挑中的对话也列上，再忙的一天也能一眼想起来。然后每段对话一个可折叠的 callout，标题先是对话名，再是应用和时间段；里面一句话一条，只有时间和你的原话。开着“带 AI 刚说的那句”时，那句缩进在它回答的那句下面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。没起名的对话用你在里面说的第一句话的开头几个词，太长的标题会截短。原话里的 `[[链接]]`、`#标签` 和 HTML 都会转义，日记不会凭空多出链接或标签。
 
-只用普通 Markdown 和 Obsidian 自带的 callout，换个编辑器、在手机上看都一样。callout 上带着 `said-today` 和应用名两个元数据，Obsidian 本身不理会；装着插件时，插件的样式表靠它给标题上色、收紧间距、按应用换图标。
+只用普通 Markdown 和 Obsidian 自带的 callout，换个编辑器、在手机上看都一样。callout 上带着 `said-today` 和应用名两个元数据，Obsidian 本身不理会；装着插件时，插件的样式表靠它给标题上色、收紧间距、把 AI 那句排成正体的浅色小字、按应用换图标。窗格窄的时候，标题和索引会自动换行。
 
 ```markdown
 ## Said today
@@ -81,14 +78,15 @@
 
 想在授权任何文件夹之前先看看效果，运行 **Said Today: See a sample preview**（文件夹页面上也有这个按钮）。它只展示虚构的日志，按日记里真实的样子渲染出来，不写入任何笔记。
 
-1. **设置 → Said Today → Sources。** 打开 Claude Code、Codex 或 ChatGPT。第一次打开任一开关会弹出“读取库外哪些文件夹”的页面，勾选你允许的。在这之前不碰库外任何文件夹；打开之后，每个来源下面显示它的文件夹和找到多少个日志。
+1. **设置 → Said Today → Sources。** 打开 Claude Code、Codex 或 ChatGPT。第一次打开任一开关会弹出“读取库外哪些文件夹”的页面，勾选你允许的。在这之前不碰库外任何文件夹；打开之后，每个来源下面显示它的文件夹和找到多少个日志。点 **Review**（或运行命令 **Review folders read outside the vault**）可以再打开那一页。
 2. **When。** 每天几点跑（默认 23:30，Obsidian 开着时）、要不要补漏跑的日子、时区（空着跟系统）、一天从几点开始（默认 04:00，所以凌晨 1 点说的话算前一天晚上）。
 3. **Daily note。** 文件夹、日期格式、模板都取自自带的 **Daily notes** 核心插件。可以指定写在哪个标题下，不指定就在文末加一节 `## Said today`。还有版式（按对话或按时间）、对话是否默认折叠、当天索引、引号、只挑重点还是全部、每天几条、每条最长多少字、要不要带 AI 刚说的那句。
-4. **Redaction。** 默认开。可以加自己的规则，一行一个正则，也可以写成 `pattern => replacement`。
+4. **Filters。** 要跳过的消息开头、只表示“继续”的回复（不算进重点）、要跳过的会话标题开头，后者用在别人借你的账号跑的会话上。
+5. **Redaction。** 默认开。可以加自己的规则，一行一个正则，也可以写成 `pattern => replacement`。
 
 命令面板里运行 **Said Today: Write today** 立刻试一次，或用 **Write a chosen day** 写更早的某天。
 
-<img src="docs/screenshots/settings.png" width="900" alt="设置页：三个来源及文件夹和文件数、运行时间、一天起点、日记选项、打码">
+<img src="docs/screenshots/settings.png" width="900" alt="设置里的 Sources：Claude Code、Codex、ChatGPT 各自的文件夹和找到的日志或导出数，ChatGPT 账号，以及查看库外读取文件夹的 Review 按钮">
 
 ## 跑一次会发生什么
 
@@ -96,10 +94,10 @@
 2. 只留你自己的话。去掉提醒、定时任务提示词、工具输出、压缩摘要、子代理的话、整条都是贴进来的文档的消息；很长的粘贴材料只留开头。改了再发的保留最后一版；分叉会话里的复制不重复。
 3. 挑重点，默认每天 10 句：要你记下来的（“记一下”）、做决定的（“以后”“不要”“就用”）、说喜欢或不满的、真正的提问。“好的”“继续”这类回复、只有链接的、粘贴的长文和命令都不要；同一段对话最多 3 句，别的对话也有可选的时候不多占。规则是固定的中英日关键词，在本机跑，不经 AI 改写或排序。把 **What to keep** 切到 *Everything* 就是全部列出。
 4. 打码：OpenAI、Anthropic、Google、AWS、GitHub、Slack 密钥，JWT，私钥块，数据库连接串，链接里的密钥（`?token=`），密码（也认 `pw`、`pass`、密码、パスワード、暗証番号），邮箱，银行卡号（用 Luhn 校验），中国身份证号和手机号，日本电话和带国家码的号码，以及你自己的规则。
-5. 弹出预览。**Note** 按日记里的样子渲染这一节，**Entries** 一条一行。两种视图里每处替换都标黄，在 Entries 里点 × 可以把某条去掉。如果那天这一节写进去之后你手动改过，预览会先提醒再替换；关了预览时，这样的日子不写。打码可以关，关了会一直提醒。
+5. 弹出预览。**Note** 按日记里的样子渲染这一节，**Entries** 一条一行。两种视图里每处替换都标黄，在 Entries 里点 × 可以把某条去掉。同一天已经开着一个预览时，不会再弹第二个。如果那天这一节写进去之后你手动改过，预览会先提醒再替换；关了预览时，这样的日子不写。打码可以关，关了会一直提醒。
 6. 写进当天日记的 `<!-- said-today:start -->` 和 `<!-- said-today:end -->` 之间；日记不存在就按你的模板新建。标记外的内容一个字节都不动，重跑只替换这一段。某个来源读不到时，这一段末尾写一行说明是哪个、为什么。
 
-<img src="docs/screenshots/preview.png" width="900" alt="预览：按天分组的条目，带时间、工具和标题；被打码的密钥标黄；每条有去掉按钮">
+<img src="docs/screenshots/preview.png" width="900" alt="示例预览的 Note 视图：四段对话的索引，下面每段对话按日记里的样子显示，被去掉的密钥标黄">
 
 ## 常见问题
 
