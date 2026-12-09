@@ -2,12 +2,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Said Today：一盘磁带，标签上是日记里的 Said today 一节">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Said Today：把今天对 Claude Code、Codex、ChatGPT 说的话写进今晚的日记。一盘磁带，标签写着 SIDE A · SAID TODAY · 12/09，编号 04；窗口里先是当天的索引，2 段对话、4 条消息，下面是第一段对话">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，密钥已经去掉；日记里的 Said today 一节，每段对话一个折叠块；展开一段对话，每句前面是时间">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，按日记里的样子显示这一天，密钥已经去掉；日记里的 Said today 一节，先是当天对话的索引，再是每段对话一个折叠块；展开一段对话，每句前面是时间，AI 回的那句排在下面">
 </picture>
 
 ## 和别家的区别
@@ -97,7 +97,7 @@
 5. 弹出预览。**Note** 按日记里的样子渲染这一节，**Entries** 一条一行。两种视图里每处替换都标黄，在 Entries 里点 × 可以把某条去掉。同一天已经开着一个预览时，不会再弹第二个。如果那天这一节写进去之后你手动改过，预览会先提醒再替换；关了预览时，这样的日子不写。打码可以关，关了会一直提醒。
 6. 写进当天日记的 `<!-- said-today:start -->` 和 `<!-- said-today:end -->` 之间；日记不存在就按你的模板新建。标记外的内容一个字节都不动，重跑只替换这一段。某个来源读不到时，这一段末尾写一行说明是哪个、为什么。
 
-<img src="docs/screenshots/preview.png" width="900" alt="示例预览的 Note 视图：四段对话的索引，下面每段对话按日记里的样子显示，被去掉的密钥标黄">
+<img src="docs/screenshots/preview.png" width="900" alt="示例预览的 Note 视图：四段对话的索引，下面每段对话按日记里的样子显示，“[key removed]” 标黄">
 
 ## 常见问题
 

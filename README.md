@@ -2,12 +2,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Said Today: a cassette whose label shows the Said today section of a daily note, five lines on side A.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Said Today: what you said to Claude Code, Codex and ChatGPT, in tonight's daily note. A cassette labelled SIDE A · SAID TODAY · 12/09, number 04; its window shows the index of the day, 2 conversations and 4 messages, then the first conversation.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview of today's four messages with a key already removed; the Said today section with one fold per conversation; one conversation opened, each line with its time.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview that shows the day as the note will render it, with a key already removed; the Said today section with an index of the day's conversations and one fold per conversation; one conversation opened, each line with its time and the assistant's line beneath.">
 </picture>
 
 ## How it differs
@@ -97,7 +97,7 @@ Run **Said Today: Write today** from the command palette to try it now, or **Wri
 5. Shows the preview. **Note** renders the section as the daily note will show it; **Entries** lists one message per row. Every replacement is highlighted in both; the × in Entries leaves an entry out. A day already open in a preview is not previewed twice. If you edited that day's section by hand since it was written, the preview says so before you replace it; with the preview turned off, such a day is left alone. Turning redaction off is allowed and warned about.
 6. Writes between `<!-- said-today:start -->` and `<!-- said-today:end -->` in that day's note, creating the note from your template when it does not exist. Everything outside the markers stays byte for byte, and running again only replaces that span. When a source could not be read, the section ends with a line saying which and why.
 
-<img src="docs/screenshots/preview.png" width="900" alt="The sample preview on Note: the index of four conversations, then each conversation as the daily note will show it, with a removed key highlighted">
+<img src="docs/screenshots/preview.png" width="900" alt="The sample preview on Note: the index of four conversations, then each conversation as the daily note will show it, with the [key removed] placeholder highlighted">
 
 ## FAQ
 
