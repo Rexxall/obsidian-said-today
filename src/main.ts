@@ -143,11 +143,18 @@ export default class SaidTodayPlugin extends Plugin {
 			return;
 		}
 		notice.hide();
-		await this.saveStore();
-		const edited = await this.editedDays(drafts.map(d => d.day));
-		if (this.settings.previewBeforeWrite) {
-			new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d), onClose: release }).open();
-			return;
+		let edited: string[];
+		try {
+			await this.saveStore();
+			edited = await this.editedDays(drafts.map(d => d.day));
+			if (this.settings.previewBeforeWrite) {
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d), onClose: release }).open();
+				return;
+			}
+		} catch (error) {
+			// A preview that never opened would keep these days marked as open until Obsidian restarts.
+			release();
+			throw error;
 		}
 		// Without a preview there is no one to ask, so a section you changed by hand is left alone.
 		if (edited.length) {

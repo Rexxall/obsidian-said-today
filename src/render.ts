@@ -229,17 +229,20 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	const lines: string[] = [START_MARK];
 	if (opts.ownHeading) lines.push(opts.ownHeading, '');
 	const conversations = daySummaries(draft);
-	if (!draft.entries.length && !conversations.length) lines.push('*Nothing you said was found for this day.*');
+	// With the index off the block is written exactly as before the index existed: only listed entries count.
+	if (!draft.entries.length && (!opts.overview || !conversations.length)) lines.push('*Nothing you said was found for this day.*');
 	else if (opts.overview) lines.push(...indexLines(conversations), '');
 	else if (opts.countLine) lines.push(overviewLine(draft.entries, draft.entries.length + (draft.picked ? draft.omitted : 0)), '');
 	if (opts.layout === 'grouped') {
 		const whole = new Map(conversations.map(c => [conversationKey(c), c]));
 		groupByConversation(draft.entries).forEach((c, i) => {
 			if (i > 0) lines.push('');
-			lines.push(...conversationLines(c, opts, whole.get(conversationKey(c))));
+			lines.push(...conversationLines(c, opts, opts.overview ? whole.get(conversationKey(c)) : undefined));
 		});
 	} else {
-		const titles = new Map(groupByConversation(draft.entries).map(c => [conversationKey(c), c.title]));
+		// With the index on, each line names its conversation as the index does; off, as before the index existed.
+		const named = new Map(conversations.map(c => [conversationKey(c), summaryTitle(c)]));
+		const titles = new Map(groupByConversation(draft.entries).map(c => [conversationKey(c), (opts.overview && named.get(conversationKey(c))) || c.title]));
 		draft.entries.forEach((e, i) => {
 			if (opts.includeContext && showContext(draft.entries, i)) lines.push(contextLine(e));
 			lines.push(entryLine(e, opts.quotes, titles.get(conversationKey(e))));

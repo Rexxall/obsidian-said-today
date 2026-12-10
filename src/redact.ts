@@ -8,6 +8,18 @@ export interface RedactionRule {
 	accept?: (match: string) => boolean;
 }
 
+/**
+ * A card number as people type it: 15 or 16 digits in a row, 4-4-4-4 groups, or Amex's 4-6-5, with one kind of
+ * separator throughout, and a valid checksum. Dates side by side, millisecond timestamps and long ids are left alone.
+ */
+export function cardNumber(match: string): boolean {
+	const seps = new Set(match.replace(/\d/g, ''));
+	if (seps.size > 1) return false;
+	const groups = match.split(/[ -]/).map(g => g.length).join('-');
+	const shaped = seps.size === 0 ? (match.length === 15 || match.length === 16) : groups === '4-4-4-4' || groups === '4-6-5';
+	return shaped && luhn(match);
+}
+
 /** The Luhn checksum card numbers carry; it keeps order numbers and timestamps of the same length out. */
 export function luhn(digits: string): boolean {
 	const d = digits.replace(/\D/g, '');
@@ -48,7 +60,7 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'email', label: 'Email address', pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?!(?:png|jpe?g|gif|webp|heic|mov|mp4|pdf|md)\b)[A-Za-z]{2,}/g, replacement: '[email]' },
 	{ id: 'cn-id', label: 'Chinese ID number', pattern: /(?<!\d)\d{17}[\dXx](?!\d)/g, replacement: '[ID number removed]' },
 	{ id: 'cn-phone', label: 'Chinese mobile number', pattern: /(?<![\d+])1[3-9]\d{9}(?!\d)/g, replacement: '[phone removed]' },
-	{ id: 'card', label: 'Card number', pattern: /(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])/g, replacement: '[card number removed]', accept: luhn },
+	{ id: 'card', label: 'Card number', pattern: /(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])/g, replacement: '[card number removed]', accept: cardNumber },
 	{ id: 'intl-phone', label: 'Phone number with a country code', pattern: /(?<![\w+])\+\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?)?\d{1,4}[ -]\d{2,4}[ -]?\d{3,4}(?!\d)/g, replacement: '[phone removed]' },
 	{ id: 'jp-phone', label: 'Japanese phone number', pattern: /(?<![\d-])(?:0\d{1,4}-\d{1,4}-\d{4}|\(0\d{1,4}\) ?\d{1,4}-\d{4}|0[789]0\d{8})(?!\d)/g, replacement: '[phone removed]' },
 ];

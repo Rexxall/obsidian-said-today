@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, extractBlock, fingerprint, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
-import { DayDraft, Entry } from '../src/types';
+import { ConversationSummary, DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
 const draft = (over: Partial<DayDraft> = {}): DayDraft => ({ day: '2026-03-10', entries: [], reports: [{ source: 'claude', status: 'ok', files: 1, entries: 1 }], omitted: 0, picked: false, ...over });
@@ -252,4 +254,38 @@ test('a section edited by hand after it was written is noticed by its fingerprin
 	// A day written by an older version has no fingerprint and is not reported.
 	delete plugin.progress.written['2026-03-10'];
 	assert.deepEqual(await plugin.editedDays(['2026-03-10']), []);
+});
+
+
+// Upgraders start with the index off; their notes must come out exactly as 0.3.0 wrote them.
+// The expected blocks were rendered by 0.3.0's render.ts from these same inputs (its `overview` is today's `countLine`).
+test('with the index off, the block is byte-for-byte what 0.3.0 wrote, titles of unnamed conversations included', () => {
+	const expected = JSON.parse(readFileSync(path.join(process.env.FIXTURES as string, 'render-0.3.0-index-off.json'), 'utf8')) as string[];
+	const conv = (over: Partial<ConversationSummary>): ConversationSummary => ({ source: 'codex', sessionId: 'u', sessionTitle: '', firstShown: 'ok', firstTime: '09:00', lastTime: '09:03', firstNextDay: false, lastNextDay: false, messages: 4, ...over });
+	const drafts: DayDraft[] = [
+		// An unnamed Codex conversation whose first message ("ok") was not picked; the listed ones come later.
+		draft({ picked: true, omitted: 2, reports: [{ source: 'codex', status: 'ok', files: 1, entries: 4 }],
+			entries: [entry({ source: 'codex', sessionId: 'u', sessionTitle: '', time: '09:01', shown: 'my meeting notes need a summary', text: 'my meeting notes need a summary' }), entry({ source: 'codex', sessionId: 'u', sessionTitle: '', time: '09:02', shown: 'remember to send it', contextShown: 'Here is the summary.' })],
+			conversations: [conv({})] }),
+		// Two named conversations, a kept reply and a message after midnight.
+		draft({ reports: [{ source: 'claude', status: 'ok', files: 1, entries: 3 }],
+			entries: [entry({ time: '10:00', shown: 'Help me plan the beds' }), entry({ source: 'chatgpt', sessionId: 'c', sessionTitle: 'Bread starter', time: '10:05', shown: 'Keep it in the fridge?', contextShown: 'Feed it daily.' }), entry({ time: '01:10', shown: 'One more thing', nextDay: true })],
+			conversations: [conv({ source: 'claude', sessionId: 's', sessionTitle: 'Garden plan', firstShown: 'Help', firstTime: '09:50', lastTime: '01:30', lastNextDay: true, messages: 6 }), conv({ source: 'chatgpt', sessionId: 'c', sessionTitle: 'Bread starter', firstTime: '10:05', lastTime: '10:05', messages: 1 })] }),
+		// Nothing listed although the day had a conversation.
+		draft({ picked: true, omitted: 3, reports: [{ source: 'codex', status: 'ok', files: 1, entries: 3 }], conversations: [conv({})] }),
+	];
+	const blocks: string[] = [];
+	for (const layout of ['grouped', 'timeline'] as const)
+		for (const countLine of [true, false])
+			for (const folded of [false, true])
+				for (const d of drafts) blocks.push(renderBlock(d, { ownHeading: '## Said today', includeContext: true, maxPerDay: 0, layout, folded, quotes: ['「', '」'], overview: false, countLine }));
+	assert.equal(blocks.length, expected.length);
+	blocks.forEach((b, i) => assert.equal(b, expected[i], `case ${i}`));
+});
+
+test('with the index on, timeline lines name each conversation as the index does', () => {
+	const summary: ConversationSummary = { source: 'codex', sessionId: 'u', sessionTitle: '', firstShown: 'Plan the move', firstTime: '09:00', lastTime: '09:03', firstNextDay: false, lastNextDay: false, messages: 3 };
+	const block = renderBlock(draft({ entries: [entry({ source: 'codex', sessionId: 'u', sessionTitle: '', time: '09:02', shown: 'remember the boxes' })], conversations: [summary] }), timeline({ overview: true }));
+	const line = block.split('\n').find(l => l.startsWith('- **09:02**'));
+	assert.ok(line?.includes(' · Plan the move — '), line);
 });

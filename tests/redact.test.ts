@@ -68,3 +68,12 @@ test('custom rules parse, including replacements and invalid lines', () => {
 	const r = redact('ACME-123456 for Project Nimbus', rules);
 	assert.equal(r.text, '[ticket] for [removed]');
 });
+
+test('card numbers need a card shape: dates, millisecond timestamps and long ids that pass the checksum stay as typed', () => {
+	assert.equal(run('from 2026-12-01 2026-12-03 ok').text, 'from 2026-12-01 2026-12-03 ok');
+	assert.equal(run('at 1765340000006 ms').text, 'at 1765340000006 ms');
+	assert.equal(run('id 1234567890123456785').text, 'id 1234567890123456785');
+	assert.equal(run('card 4111111111111111').text, 'card [card number removed]');
+	assert.equal(run('amex 3782 822463 10005').text, 'amex [card number removed]');
+	assert.equal(run('mixed 4111 1111-1111 1111').text, 'mixed 4111 1111-1111 1111');
+});
