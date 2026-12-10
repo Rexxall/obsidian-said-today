@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - **Chinese and Japanese interface:** settings, commands, the source list, the preview and notices follow Obsidian's language (Chinese or Japanese; English for every other language). What is written into the daily note is unchanged.
 - **A place to start:** until a source is on, the ribbon has a speech-bubble icon that opens the source list; once you save a source, today's preview opens. Vaults that already read a source do not get the icon.
