@@ -44,6 +44,8 @@ export class Plugin {
 	constructor(public app: unknown, manifest: unknown = {}) { this.manifest = manifest; }
 	addSettingTab(tab: unknown): void { this.settingTabs.push(tab); }
 	addCommand(command: { id: string; name: string }): void { this.commands.push(command); }
+	ribbonIcons: Array<{ icon: string; title: string; callback: () => void }> = [];
+	addRibbonIcon(icon: string, title: string, callback: () => void): HTMLElement { this.ribbonIcons.push({ icon, title, callback }); return {} as HTMLElement; }
 	registerInterval(id: number): number { window.clearInterval(id); this.intervals.push(id); return id; }
 	loadData(): Promise<unknown> { return Promise.resolve(this.stored); }
 	saveData(data: unknown): Promise<void> { this.stored = data; return Promise.resolve(); }

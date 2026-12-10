@@ -1,6 +1,21 @@
 import { Component, MarkdownRenderer, Modal, Notice, Setting, setIcon } from 'obsidian';
+import { t } from './i18n';
 import { conversationKey, plainTitle, reportReason, showContext, unread } from './render';
-import { DayDraft, Entry, SOURCE_LABEL } from './types';
+import { DayDraft, Entry, SourceReport, SOURCE_LABEL } from './types';
+
+// The same reports appear in the note. Translate their descriptions only for the preview UI.
+function previewReason(report: SourceReport): string {
+	const reason = reportReason(report);
+	switch (reason) {
+		case 'folder not found': return t(reason, '找不到文件夹', 'フォルダが見つかりません');
+		case 'could not be read': return t(reason, '读取失败', '読み込めませんでした');
+		case 'choose an account': return t(reason, '请选择账号', 'アカウントを選択してください');
+		case 'several accounts found; choose one in settings':
+			return t(reason, '找到多个账号，请在设置中选择一个', '複数のアカウントが見つかりました。設定で選択してください');
+	}
+	const count = /^(\d+) file\(s\) could not be read$/.exec(reason)?.[1];
+	return count ? t(reason, `有 ${count} 个文件读取失败`, `${count} 件のファイルを読み込めませんでした`) : reason;
+}
 
 export type PreviewView = 'note' | 'entries';
 
@@ -48,25 +63,41 @@ export class PreviewModal extends Modal {
 		contentEl.addClass('said-today-preview');
 		const total = this.drafts.reduce((n, d) => n + d.entries.length, 0);
 		const onWrite = this.opts.onWrite;
-		this.setTitle(!onWrite ? 'Said today · Sample' : this.drafts.length === 1 ? `Said today · ${this.drafts[0].day}` : `Said today · ${this.drafts.length} days`);
+		const dayCount = this.drafts.length;
+		this.setTitle(!onWrite ? t('Said today · Sample', 'Said Today · 示例', 'Said Today · サンプル') : dayCount === 1
+			? t(`Said today · ${this.drafts[0].day}`, `Said Today · ${this.drafts[0].day}`, `Said Today · ${this.drafts[0].day}`)
+			: t(`Said today · ${dayCount} days`, `Said Today · ${dayCount} 天`, `Said Today · ${dayCount} 日分`));
 		if (this.opts.render) this.renderSwitch(contentEl);
 		if (!this.opts.redactionOn) {
-			contentEl.createDiv({ cls: 'said-today-warning', text: onWrite ? 'Redaction is off. Keys, emails and phone numbers below will be written exactly as typed.' : 'Redaction is off, so a real run would keep keys, emails and phone numbers exactly as typed.' });
+			contentEl.createDiv({ cls: 'said-today-warning', text: onWrite ? t(
+				'Redaction is off. Keys, emails and phone numbers below will be written exactly as typed.',
+				'打码已关闭。下面的密钥、邮箱和电话号码会原样写入。',
+				'マスキングはオフです。以下のキー、メールアドレス、電話番号はそのまま書き込まれます。',
+			) : t(
+				'Redaction is off, so a real run would keep keys, emails and phone numbers exactly as typed.',
+				'打码已关闭。实际写入时会保留密钥、邮箱和电话号码的原文。',
+				'マスキングはオフです。実際に書き込むと、キー、メールアドレス、電話番号はそのまま残ります。',
+			) });
 		}
 		const edited = this.opts.edited ?? [];
 		if (onWrite && edited.length) {
-			contentEl.createDiv({ cls: 'said-today-warning', text: `You changed the Said today section of ${edited.join(', ')} after it was written. Writing replaces it, your changes included.` });
+			const dates = edited.join(', ');
+			contentEl.createDiv({ cls: 'said-today-warning', text: t(
+				`You changed the Said today section of ${dates} after it was written. Writing replaces it, your changes included.`,
+				`你改过 ${dates} 日记里的 Said today 一节。写入会覆盖你的修改。`,
+				`${dates} の「Said today」セクションには手動の変更があります。書き込むと、その変更も上書きされます。`,
+			) });
 		}
 		const body = contentEl.createDiv({ cls: 'said-today-preview-body' });
 		for (const draft of this.drafts) this.renderDay(body, draft);
 		const footer = new Setting(contentEl).setClass('said-today-footer');
 		if (!onWrite) {
-			footer.addButton(b => b.setCta().setButtonText('Close').onClick(() => this.close()));
+			footer.addButton(b => b.setCta().setButtonText(t('Close', '关闭', '閉じる')).onClick(() => this.close()));
 			return;
 		}
 		footer
-			.addButton(b => b.setButtonText('Cancel').onClick(() => this.close()))
-			.addButton(b => b.setCta().setButtonText(total ? `Write ${total} ${total === 1 ? 'entry' : 'entries'}` : 'Write anyway').onClick(async () => {
+			.addButton(b => b.setButtonText(t('Cancel', '取消', 'キャンセル')).onClick(() => this.close()))
+			.addButton(b => b.setCta().setButtonText(total ? t(`Write ${total} ${total === 1 ? 'entry' : 'entries'}`, `写入 ${total} 条`, `${total} 件を書き込む`) : t('Write anyway', '仍然写入', 'そのまま書き込む')).onClick(async () => {
 				if (this.writing) return;
 				this.writing = true;
 				b.setDisabled(true);
@@ -74,7 +105,8 @@ export class PreviewModal extends Modal {
 					await onWrite(this.drafts);
 					this.close();
 				} catch (error) {
-					new Notice(`The note could not be written: ${error instanceof Error ? error.message : String(error)}`);
+					const reason = error instanceof Error ? error.message : String(error);
+					new Notice(t(`The note could not be written: ${reason}`, `无法写入日记：${reason}`, `ノートに書き込めませんでした：${reason}`));
 					this.writing = false;
 					b.setDisabled(false);
 				}
@@ -83,7 +115,7 @@ export class PreviewModal extends Modal {
 
 	/** Two views of the same day: as the note will look, and one message per row. */
 	private renderSwitch(parent: HTMLElement): void {
-		const bar = parent.createDiv({ cls: 'said-today-switch', attr: { role: 'tablist', 'aria-label': 'Preview' } });
+		const bar = parent.createDiv({ cls: 'said-today-switch', attr: { role: 'tablist', 'aria-label': t('Preview', '预览', 'プレビュー') } });
 		const tab = (view: PreviewView, label: string) => {
 			const button = bar.createEl('button', { text: label, cls: 'said-today-switch-option', attr: { type: 'button', role: 'tab', 'aria-selected': String(this.view === view) } });
 			if (this.view === view) button.addClass('is-active');
@@ -93,26 +125,36 @@ export class PreviewModal extends Modal {
 				this.render();
 			});
 		};
-		tab('note', 'Note');
-		tab('entries', 'Entries');
+		tab('note', t('Note', '日记', 'ノート'));
+		tab('entries', t('Entries', '条目', '項目'));
 	}
 
 	private renderDay(parent: HTMLElement, draft: DayDraft): void {
 		const section = parent.createDiv({ cls: 'said-today-day' });
 		if (this.drafts.length > 1) section.createEl('h3', { text: draft.day });
 		const redactions = draft.entries.reduce((n, e) => n + e.redactions, 0);
-		const bits = [`${draft.entries.length} ${draft.entries.length === 1 ? 'entry' : 'entries'}`];
-		if (redactions) bits.push(`${redactions} redacted`);
-		if (draft.omitted) bits.push(draft.picked ? `${draft.omitted} not picked` : `${draft.omitted} over the daily limit`);
+		const count = draft.entries.length;
+		const bits = [t(`${count} ${count === 1 ? 'entry' : 'entries'}`, `${count} 条`, `${count} 件`)];
+		if (redactions) bits.push(t(`${redactions} redacted`, `已打码 ${redactions} 处`, `${redactions} か所をマスキング`));
+		if (draft.omitted) bits.push(draft.picked
+			? t(`${draft.omitted} not picked`, `${draft.omitted} 条未选中`, `選外 ${draft.omitted} 件`)
+			: t(`${draft.omitted} over the daily limit`, `${draft.omitted} 条超出每日上限`, `1日の上限を超えた項目 ${draft.omitted} 件`));
 		section.createDiv({ cls: 'said-today-summary', text: bits.join(' · ') });
 		const missing = draft.reports.filter(unread);
-		if (missing.length) section.createDiv({ cls: 'said-today-summary', text: `Not read: ${missing.map(r => `${SOURCE_LABEL[r.source]} (${reportReason(r)})`).join('; ')}` });
+		if (missing.length) {
+			const sources = missing.map(r => `${SOURCE_LABEL[r.source]} (${previewReason(r)})`);
+			section.createDiv({ cls: 'said-today-summary', text: t(`Not read: ${sources.join('; ')}`, `未读取：${sources.join('、')}`, `読み込めなかったもの：${sources.join('、')}`) });
+		}
 		if (this.view === 'note' && this.opts.render) {
 			this.renderNote(section, draft);
 			return;
 		}
 		if (!draft.entries.length) {
-			section.createEl('p', { cls: 'said-today-empty', text: 'Nothing you typed was picked for this day. Writing adds a line saying so, with the sources that were not read.' });
+			section.createEl('p', { cls: 'said-today-empty', text: t(
+				'Nothing you typed was picked for this day. Writing adds a line saying so, with the sources that were not read.',
+				'当天没有选中任何消息。写入后，日记里会注明这一点，并列出未能读取的来源。',
+				'この日のメッセージは選ばれませんでした。書き込むと、その旨と、読み込みに失敗した対象がノートに記載されます。',
+			) });
 			return;
 		}
 		const list = section.createDiv({ cls: 'said-today-list' });
@@ -138,7 +180,7 @@ export class PreviewModal extends Modal {
 	private renderEntry(list: HTMLElement, draft: DayDraft, entry: Entry, index: number, title: string): void {
 		if (this.opts.includeContext && showContext(draft.entries, index)) {
 			const said = list.createDiv({ cls: 'said-today-context' });
-			said.createSpan({ cls: 'said-today-context-label', text: `${SOURCE_LABEL[entry.source]} said` });
+			said.createSpan({ cls: 'said-today-context-label', text: t(`${SOURCE_LABEL[entry.source]} said`, `${SOURCE_LABEL[entry.source]} 的回复`, `${SOURCE_LABEL[entry.source]} の返信`) });
 			said.appendText(entry.contextShown);
 		}
 		const [open, close] = this.opts.quotes ?? ['', ''];
@@ -146,7 +188,7 @@ export class PreviewModal extends Modal {
 		const body = row.createDiv({ cls: 'said-today-entry-body' });
 		const meta = body.createDiv({ cls: 'said-today-meta' });
 		meta.createSpan({ cls: 'said-today-meta-time', text: entry.time });
-		if (entry.nextDay) meta.createSpan({ cls: 'said-today-meta-next-day', text: 'next day' });
+		if (entry.nextDay) meta.createSpan({ cls: 'said-today-meta-next-day', text: t('next day', '次日', '翌日') });
 		meta.createSpan({ text: SOURCE_LABEL[entry.source] });
 		if (title) meta.createSpan({ cls: 'said-today-meta-title', text: title });
 		const text = body.createDiv({ cls: 'said-today-text' });
@@ -158,7 +200,7 @@ export class PreviewModal extends Modal {
 			cursor = end;
 		}
 		text.appendText(`${entry.shown.slice(cursor)}${close}`);
-		const remove = row.createEl('button', { cls: 'clickable-icon said-today-remove', attr: { 'aria-label': 'Leave this one out' } });
+		const remove = row.createEl('button', { cls: 'clickable-icon said-today-remove', attr: { 'aria-label': t('Leave this one out', '排除这条消息', 'この項目を除く') } });
 		setIcon(remove, 'x');
 		remove.addEventListener('click', () => {
 			leaveOut(draft, index);

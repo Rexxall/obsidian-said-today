@@ -81,3 +81,14 @@ test('the index of the day: on for a fresh install, off once for settings saved 
 	const turnedOff = await load({ settings: { dayIndex: false }, progress: {} });
 	assert.equal(turnedOff.settings.dayIndex, false);
 });
+
+test('a fresh install gets one ribbon icon to choose sources; a vault that already reads a source loads without it', async () => {
+	const fresh = new SaidTodayPlugin(fakeApp().app, { id: 'said-today', version: '0.0.0' });
+	fresh.stored = null;
+	await fresh.onload();
+	assert.deepEqual(fresh.ribbonIcons.map(r => r.icon), ['message-square']);
+	const reading = new SaidTodayPlugin(fakeApp().app, { id: 'said-today', version: '0.0.0' });
+	reading.stored = { settings: { consentVersion: 1, codex: { enabled: true, path: '/nowhere' } } };
+	await reading.onload();
+	assert.equal(reading.ribbonIcons.length, 0);
+});

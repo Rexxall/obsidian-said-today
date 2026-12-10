@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Chinese and Japanese interface:** settings, commands, the source list, the preview and notices follow Obsidian's language (Chinese or Japanese; English for every other language). What is written into the daily note is unchanged.
+- **A place to start:** until a source is on, the ribbon has a speech-bubble icon that opens the source list; once you save a source, today's preview opens. Vaults that already read a source do not get the icon.
 - **Index of the day** at the top of the section: every conversation on one numbered line with its time span, app and how many messages you sent, including those with no highlight below. It is on for new installs; when you upgrade, it starts off and your overview line stays, so the note keeps its look until you turn the index on. Each conversation's title now shows its whole time span and the same name as in the index.
 - **The preview shows the note**: the *Note* view renders the section exactly as the daily note will, redactions highlighted; *Entries* keeps the one-per-row list with the ×. The sample opens on *Note*. The write button stays in view on long days, and the quotation marks follow your setting.
 - **Hand edits are not lost silently**: when a day's section was changed by hand since it was written, the preview says so before replacing it; without a preview that day is skipped with a notice.

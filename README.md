@@ -10,6 +10,8 @@
   <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview that shows the day as the note will render it, with a key already removed; the Said today section with an index of the day's conversations and one fold per conversation; one conversation opened, each line with its time and the assistant's line beneath.">
 </picture>
 
+Each night Said Today copies what you typed to Claude Code and Codex on this computer, and to ChatGPT through the export files you download from it, into that day's daily note. It cannot read ChatGPT on the web. Nothing is read until you turn a source on: click the speech-bubble icon in the ribbon (it shows until a source is on), or open *Settings → Said Today*.
+
 ## How it differs
 
 | | Said Today | Session archivers (Claude Sessions, Codex Session Archive, Claude Code Sync…) | Chat importers (Nexus AI Chat Importer…) |

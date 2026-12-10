@@ -10,6 +10,8 @@
   <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，按日记里的样子显示这一天，密钥已经去掉；日记里的 Said today 一节，先是当天对话的索引，再是每段对话一个折叠块；展开一段对话，每句前面是时间，AI 回的那句排在下面">
 </picture>
 
+Said Today 每晚把你今天对本机 Claude Code、Codex 打的字，以及你从 ChatGPT 下载的导出文件里你说的话，写进当天的日记。它读不了网页版 ChatGPT。打开某个来源之前什么都不读：点左侧功能区的对话气泡图标（开了来源之后就不再显示），或者打开*设置 → Said Today*。
+
 ## 和别家的区别
 
 | | Said Today | 会话存档类（Claude Sessions、Codex Session Archive、Claude Code Sync…） | 导入类（Nexus AI Chat Importer…） |
