@@ -51,3 +51,11 @@ test('one line and length limit count characters, not bytes', () => {
 	assert.equal(limitLength('short', 0), 'short');
 	assert.equal(limitLength('😀😀😀', 2), '😀😀…');
 });
+
+// Codex re-review: flattening the assistant's line turned ghp_… into "ghp …", which no rule recognised.
+test("the assistant's line keeps underscores and is never cut inside a word", () => {
+	assert.ok(assistantContext('Your token is ghp_abcdefghijklmnopqrstuvwxyz0123 keep it safe').includes('ghp_abcdefghijklmnopqrstuvwxyz0123'));
+	const long = `${'word '.repeat(40)}ghp_abcdefghijklmnopqrstuvwxyz0123 end`;
+	const t = assistantContext(long, 30);
+	assert.ok(!/^…[^\s]*bcdef/.test(t), t);
+});

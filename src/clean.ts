@@ -80,8 +80,10 @@ export function cleanUserText(raw: string, extraSkipPrefixes: string[] = []): Cl
 /** The tail of what the assistant said last, flattened to one line. */
 export function assistantContext(text: string, max = 120): string {
 	let t = (text || '').replace(/```[\s\S]*?```/g, ' ');
-	t = t.replace(/[#*`>|_]+/g, ' ').replace(/\s+/g, ' ').trim();
-	if (t.length > max) t = `…${t.slice(-max)}`;
+	// Underscores stay: keys such as ghp_… and github_pat_… must reach redaction whole.
+	t = t.replace(/[#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+	// Cut at a word boundary, so a key is never kept without the prefix that marks it as one.
+	if (t.length > max) t = `…${t.slice(-max).replace(/^\S*\s+/, '')}`;
 	return t;
 }
 

@@ -53,7 +53,11 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'github', label: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, replacement: KEY },
 	{ id: 'slack', label: 'Slack token', pattern: /\bxox[abpres]-[A-Za-z0-9-]{10,}/g, replacement: KEY },
 	{ id: 'db-url', label: 'Database connection string', pattern: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/[^\s'"`<>]+/g, replacement: '[connection string removed]' },
-	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|password|passwd|pwd|sig|signature|auth|code)=)(?=[^&#\s'"<>]{4})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\))+/gi, replacement: '$1[removed]' },
+	// A value may hold brackets in pairs (?token=ab(cd)ef); a closing bracket with no partner belongs to the link around it.
+	// Outside a Markdown link a closing bracket right after the value may be part of it, as 0.3.0 assumed.
+	{ id: 'url-password-bare', label: 'Password in a link', pattern: /(?<!\]\([^\s()]*)([?&#](?:password|passwd|pwd|pass)=)(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+\)?/gi, replacement: '$1[removed]' },
+	{ id: 'url-password', label: 'Password in a link', pattern: /([?&#](?:password|passwd|pwd|pass)=)(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
+	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|sig|signature|auth|code)=)(?=[^&#\s'"<>]{6})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
 	{ id: 'password', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS})\\s*(?:is|是|为|は|[:：=])\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'password-short', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})\\s*[:：=]\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	// "pass tomato2026", "pw is hunter2": a bare space only counts when what follows looks like a secret (has a digit or a symbol).

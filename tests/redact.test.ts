@@ -87,3 +87,8 @@ test('0.4.0 gaps: camelCase password keys, links keep their closing bracket, a c
 	assert.equal(run('card 4111 1111 1111 1111 12/29').text, 'card [card number removed] 12/29');
 	assert.equal(run('call +1 (415) 555-0123 today').text, 'call [phone removed] today');
 });
+
+test('a link keeps its closing bracket when the secret in it is bracketed', () => {
+	assert.equal(run('[手册](https://example.org/?password=[abcd])').text, '[手册](https://example.org/?password=[removed])');
+	assert.equal(run('see ?code=2026 here').text, 'see ?code=2026 here', 'short values of other keys stay as in 0.4.0');
+});

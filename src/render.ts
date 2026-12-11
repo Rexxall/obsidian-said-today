@@ -84,7 +84,13 @@ export function escapeBody(text: string): string {
  * request (Obsidian would load the image as soon as it renders). The note itself is written unchanged.
  */
 export function withoutRemoteImages(markdown: string): string {
-	return markdown.replace(/!\[([^\]\n]*)\]\(\s*<?((?:https?:)?\/\/[^)\s>]+)>?[^)\n]*\)/gi, (_m, alt: string, url: string) => `\\[image${alt ? `: ${alt}` : ''} · ${url}\\]`);
+	// Every image embed, whatever its form (inline, with brackets in the alt text, by reference), shows as text.
+	return markdown.replace(/(^|[^\\])!\[/g, '$1\\![');
+}
+
+/** The markers with nothing but blank lines between them. */
+export function isEmptyBlock(block: string): boolean {
+	return block.replace(START_MARK, '').replace(END_MARK, '').trim() === '';
 }
 
 /** A conversation title sits inside Markdown the plugin wrote, so every marker in it is escaped. */

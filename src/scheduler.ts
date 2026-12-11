@@ -5,14 +5,14 @@ export const MAX_CATCH_UP_DAYS = 7;
 /** What the scheduler needs from the plugin. */
 export interface ScheduleHost {
 	settings: { runTime: string; catchUpMissedDays: boolean; consentVersion: number; claude: { enabled: boolean }; codex: { enabled: boolean }; chatgpt: { enabled: boolean } };
-	progress: { lastScheduledDay: string };
+	progress: { lastScheduledDay: string; retry?: { day: string; since: number } };
 	zone(): string;
 	today(nowMs?: number): string;
 	saveStore(): Promise<void>;
 	/** Returns the days left out because a preview of them is already open. */
 	writeDays(days: string[]): Promise<string[]>;
-	/** Whether a preview of this day was written since the run found it open: then that write stands. */
-	writtenInPreview?(day: string): boolean;
+	/** Whether a preview of this day was written since `since` (when the run found it open): then that write stands. */
+	writtenInPreview?(day: string, since: number): boolean;
 }
 
 export function canRun(h: ScheduleHost): boolean {
@@ -28,14 +28,14 @@ export function missedDays(lastScheduledDay: string, today: string): string[] {
 }
 
 export class Scheduler {
-	/** A day the run found already in an open preview, collected again once that preview is closed without writing. */
-	private pending: string | null = null;
-
 	constructor(private host: ScheduleHost) {}
 
 	/** On start: offer the days missed while Obsidian was closed. */
 	async start(nowMs = Date.now()): Promise<void> {
-		if (!canRun(this.host) || !this.host.settings.catchUpMissedDays) return;
+		if (!canRun(this.host)) return;
+		// A retry left over when Obsidian was closed: no preview is open now, so the day is collected.
+		if (this.host.progress.retry) await this.retry();
+		if (!this.host.settings.catchUpMissedDays) return;
 		const today = this.host.today(nowMs);
 		const missed = missedDays(this.host.progress.lastScheduledDay, today);
 		if (!missed.length) return;
@@ -47,12 +47,8 @@ export class Scheduler {
 	/** Every minute: once the run time has passed, collect today once. */
 	async check(nowMs = Date.now()): Promise<void> {
 		if (!canRun(this.host)) return;
-		if (this.pending) {
-			const day = this.pending;
-			// You wrote that preview yourself: what you left out stays out. Closed without writing: collect again,
-			// whatever the time, so a preview left open past midnight does not lose the day.
-			if (this.host.writtenInPreview?.(day)) this.pending = null;
-			else if (!(await this.host.writeDays([day])).includes(day)) this.pending = null;
+		if (this.host.progress.retry) {
+			await this.retry();
 			return;
 		}
 		const due = clockMinutes(this.host.settings.runTime);
@@ -63,6 +59,21 @@ export class Scheduler {
 		this.host.progress.lastScheduledDay = today;
 		await this.host.saveStore();
 		// A preview of today already open (opened by hand before the run time) would miss what you said since.
-		if ((await this.host.writeDays([today])).includes(today)) this.pending = today;
+		if ((await this.host.writeDays([today])).includes(today)) {
+			this.host.progress.retry = { day: today, since: nowMs };
+			await this.host.saveStore();
+		}
+	}
+
+	/**
+	 * A day the run found in an open preview. You wrote that preview since: it stands, and what you left out stays
+	 * out. Closed without writing: collect again, whatever the time, and after a restart too.
+	 */
+	private async retry(): Promise<void> {
+		const pending = this.host.progress.retry;
+		if (!pending) return;
+		if (!this.host.writtenInPreview?.(pending.day, pending.since) && (await this.host.writeDays([pending.day])).includes(pending.day)) return;
+		this.host.progress.retry = undefined;
+		await this.host.saveStore();
 	}
 }

@@ -6,7 +6,7 @@ import { dailyNoteConfig, dailyNotePath, ensureDailyNote } from './dailyNote';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal, PreviewOptions } from './previewModal';
-import { RenderOptions, applyBlock, extractBlock, fingerprint, renderBlock, resolveQuotes } from './render';
+import { RenderOptions, applyBlock, extractBlock, fingerprint, isEmptyBlock, renderBlock, resolveQuotes } from './render';
 import { sampleDrafts } from './sample';
 import { Scheduler } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings, migrateSettings } from './settings';
@@ -20,6 +20,8 @@ export interface Progress {
 	files: Record<string, FileRecord>;
 	/** For each day written, a fingerprint of the section as written, to notice when you edited it since. */
 	written: Record<string, string>;
+	/** A scheduled day found in an open preview, and when: collected again once that preview closes unwritten. */
+	retry?: { day: string; since: number };
 }
 
 interface Store {
@@ -39,13 +41,13 @@ export default class SaidTodayPlugin extends Plugin {
 	private scheduler = new Scheduler(this);
 	/** Days shown in a preview that is still open, so a catch-up and a manual run do not stack two previews of one day. */
 	private previewing = new Set<string>();
-	/** Days written from a preview this session; a scheduled retry leaves those alone. */
-	private previewWrites = new Set<string>();
+	/** When each day was last written from a preview this session; a scheduled retry leaves those alone. */
+	private previewWrites = new Map<string, number>();
 	/** Shown until a source is on. */
 	private firstRunIcon: HTMLElement | null = null;
 
-	writtenInPreview(day: string): boolean {
-		return this.previewWrites.has(day);
+	writtenInPreview(day: string, since: number): boolean {
+		return (this.previewWrites.get(day) ?? -1) >= since;
 	}
 
 	/** Whether any source may be read: consent given and at least one source turned on. */
@@ -94,6 +96,7 @@ export default class SaidTodayPlugin extends Plugin {
 			lastWrittenDay: typeof p?.lastWrittenDay === 'string' ? p.lastWrittenDay : '',
 			files: p?.files && typeof p.files === 'object' ? p.files : {},
 			written: p?.written && typeof p.written === 'object' ? p.written : {},
+			retry: p?.retry && typeof p.retry.day === 'string' && typeof p.retry.since === 'number' ? p.retry : undefined,
 		};
 		if (migrateSettings(this.settings, raw)) await this.saveStore();
 	}
@@ -166,7 +169,7 @@ export default class SaidTodayPlugin extends Plugin {
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
 			if (preview) {
-				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => { for (const x of d) this.previewWrites.add(x.day); return this.writeDrafts(d, seen); }, onClose: release }).open();
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => { for (const x of d) this.previewWrites.set(x.day, Date.now()); return this.writeDrafts(d, seen); }, onClose: release }).open();
 				return open;
 			}
 		} catch (error) {
@@ -233,21 +236,22 @@ export default class SaidTodayPlugin extends Plugin {
 		const written: string[] = [];
 		const skipped: string[] = [];
 		for (const draft of drafts) {
-			const existed = !!this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day));
+			const known = this.progress.written[draft.day];
+			const shown = draft.day in seen ? seen[draft.day] : undefined;
+			// A section the plugin wrote, or the preview showed, that is gone now was removed by you: not put back.
+			const expected = shown ?? known ?? null;
+			if (expected !== null && !this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day))) { skipped.push(draft.day); continue; }
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
 			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
 			let changed = false;
-			// A note made just now from the daily-note template: markers in the template are not your edits.
-			const fresh = existed ? null : extractBlock(await this.app.vault.cachedRead(file));
-			const fromTemplate = fresh === null ? null : fingerprint(fresh);
 			await this.app.vault.process(file, text => {
 				const current = extractBlock(text);
 				const now = current === null ? null : fingerprint(current);
-				const asWritten = now !== null && now === this.progress.written[draft.day];
-				const asSeen = draft.day in seen && now === seen[draft.day];
-				// No section now: fine, unless the preview showed one (you deleted it while the preview was open).
-				const removed = now === null && draft.day in seen && seen[draft.day] !== null;
-				if (removed || (now !== null && !asWritten && !asSeen && now !== fromTemplate)) {
+				// An empty section (the markers alone, as a daily-note template may have them) holds nothing of yours.
+				const empty = current !== null && isEmptyBlock(current);
+				const removed = now === null && expected !== null;
+				const edited = now !== null && !empty && now !== known && now !== shown;
+				if (removed || edited) {
 					changed = true;
 					return text;
 				}

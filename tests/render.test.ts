@@ -292,11 +292,11 @@ test('with the index on, timeline lines name each conversation as the index does
 });
 
 // Codex review of 0.4.0: rendering the preview loaded remote images, so opening it could make a request.
-test('the preview turns remote image links into text; local images and the note itself are untouched', () => {
-	const md = 'a ![chart](https://example.org/c.png) b ![](//cdn.example.org/x.gif) c ![local](./chart.png)';
+test('the preview shows every image embed as text, whatever its form, so opening it loads nothing', () => {
+	const md = 'a ![chart](https://example.org/c.png) b ![chart [Q4]](https://example.org/q.png) c ![x][ref]\n\n[ref]: https://example.org/r.png\nd ![local](./chart.png) e \\![done]';
 	const safe = withoutRemoteImages(md);
-	assert.ok(!/!\[[^\]]*\]\((?:https?:)?\/\//.test(safe), safe);
-	assert.ok(safe.includes('example.org/c.png') && safe.includes('![local](./chart.png)'), safe);
+	assert.ok(!/(^|[^\\])!\[/.test(safe), safe);
+	assert.ok(safe.includes('example.org/q.png') && safe.includes('\\![done]'), safe);
 });
 
 // Codex review of 0.4.0: a section edited while its preview was open was replaced on Write, the edit lost.
@@ -348,4 +348,39 @@ test('a section deleted while the preview is open stays deleted; template marker
 	assert.equal(notes.get('2026-03-10.md'), '# Day\n\nmy own words only\n');
 	await plugin.writeDrafts([draft({ day: '2026-03-11', entries: [entry({ day: '2026-03-11', shown: 'Fresh day' })] })], seen);
 	assert.ok(notes.get('2026-03-11.md')?.includes('Fresh day'), notes.get('2026-03-11.md'));
+});
+
+// Codex re-review, round 2.
+test('a deleted note or a section deleted with the preview off is not put back; a template section with your own words is kept', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	const block = renderBlock(draft({ entries: [entry({ shown: 'Help me plan' })] }), grouped({ ownHeading: '## Said today' }));
+	const notes = new Map<string, string>([['2026-03-10.md', `# Day\n\n${block}\n`]]);
+	let template = `# Day\n\n<!-- said-today:start -->\n<!-- said-today:end -->\n`;
+	const app = {
+		vault: {
+			getFileByPath: (p: string) => (notes.has(p) ? { path: p } : null),
+			cachedRead: (f: { path: string }) => Promise.resolve(notes.get(f.path) ?? ''),
+			process: (f: { path: string }, fn: (t: string) => string) => { notes.set(f.path, fn(notes.get(f.path) ?? '')); return Promise.resolve(notes.get(f.path)); },
+			create: (p: string) => { notes.set(p, template); return Promise.resolve({ path: p }); },
+			getAbstractFileByPath: () => ({}),
+		},
+		workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null },
+	};
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	plugin.saveStore = () => Promise.resolve();
+	plugin.progress.written['2026-03-10'] = fingerprint(block);
+	const next = () => draft({ entries: [entry({ shown: 'Something new' })] });
+	// Whole note deleted while the preview was open.
+	const seen = await plugin.sectionsNow(['2026-03-10']);
+	notes.delete('2026-03-10.md');
+	await plugin.writeDrafts([next()], seen);
+	assert.equal(notes.has('2026-03-10.md'), false, 'the deleted note is not made again');
+	// Preview off: the section the plugin wrote was deleted by hand; a scheduled run leaves it deleted.
+	notes.set('2026-03-10.md', '# Day\n\nmine\n');
+	await plugin.writeDrafts([next()]);
+	assert.equal(notes.get('2026-03-10.md'), '# Day\n\nmine\n');
+	// A template's markers already hold words of yours (a sync landed first): kept.
+	template = `# Day\n\n<!-- said-today:start -->\nmy own note\n<!-- said-today:end -->\n`;
+	await plugin.writeDrafts([draft({ day: '2026-03-12', entries: [entry({ day: '2026-03-12', shown: 'Fresh day' })] })], { '2026-03-12': null });
+	assert.ok(notes.get('2026-03-12.md')?.includes('my own note') && !notes.get('2026-03-12.md')?.includes('Fresh day'), notes.get('2026-03-12.md'));
 });

@@ -14,7 +14,7 @@ const SAMPLES = [
 	'mail alice@example.org or bob.smith+tag@example.co.jp', 'photo at img@2x.png stays',
 	'身份证 11010519491231002X', '手机 13812345678', '电话 090-1234-5678', '(03) 1234-5678', 'mobile 09012345678',
 	'card 4111 1111 1111 1111 exp 12/29', 'card 4111 1111 1111 1111 12/29', '5555-5555-5555-4444', 'amex 3782 822463 10005',
-	'call +81 90-1234-5678', 'call +1 (415) 555-0123', 'password: Kiwi123!', 'https://example.org/?password=tomato123(secretTail)', '[手册](https://example.org/?password=abcd)', 'https://example.org/cb?code=abcdef123&state=1', '[doc](https://example.org/x?token=sampletoken)',
+	'call +81 90-1234-5678', 'call +1 (415) 555-0123', 'password: Kiwi123!', 'https://example.org/?password=tomato123(secretTail)', '[手册](https://example.org/?password=abcd)', '[手册](https://example.org/?password=[abcd])', 'x?password=Kiwi2026) y', 'https://example.org/cb?code=abcdef123&state=1', '[doc](https://example.org/x?token=sampletoken)',
 	'-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----',
 ];
 
@@ -40,13 +40,14 @@ test('every sample redacts at least every character 0.3.0 redacted', () => {
 		const before = removedAt(text, redact030(text, RULES_030));
 		const now = removedAt(text, redact(text, BUILTIN_RULES));
 		// A closing bracket 0.3.0 swallowed with a value belongs to the link around it, not to the secret (0.4.0 review, item 10).
-		const kept = [...before].filter(i => !now.has(i) && !')]'.includes(text[i]));
+		const closesLink = (i: number) => text[i] === ')' && text.lastIndexOf('](', i) !== -1 && !text.slice(text.lastIndexOf('](', i), i).includes(' ');
+		const kept = [...before].filter(i => !now.has(i) && !closesLink(i));
 		assert.deepEqual(kept.map(i => text[i]).join(''), '', `0.3.0 removed more of "${text}": now ${redact(text, BUILTIN_RULES).text}`);
 	}
 });
 
 // 0.4.0 already redacted these; a later version must not redact less.
-const SAMPLES_040 = ['?token=ab(cd)ef', 'https://example.org/cb?password=tomato123(secretTail)', 'call +44 (0)20 7946 0958 later'];
+const SAMPLES_040 = ['?token=ab(cd)ef', 'https://example.org/cb?password=tomato123(secretTail)', 'call +44 (0)20 7946 0958 later', 'x?password=Kiwi[blue]99 y', 'x?token=[May]Blue42 y'];
 test('samples 0.4.0 redacted stay redacted', () => {
-	for (const text of SAMPLES_040) assert.ok(redact(text, BUILTIN_RULES).count > 0 && !/secretTail|cd\)ef|7946 0958/.test(redact(text, BUILTIN_RULES).text), redact(text, BUILTIN_RULES).text);
+	for (const text of SAMPLES_040) assert.ok(redact(text, BUILTIN_RULES).count > 0 && !/secretTail|cd\)ef|7946 0958|blue\]99|Blue42/.test(redact(text, BUILTIN_RULES).text), redact(text, BUILTIN_RULES).text);
 });

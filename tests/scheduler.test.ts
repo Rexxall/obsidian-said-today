@@ -6,7 +6,7 @@ import { diaryDay } from '../src/days';
 function host(over: Partial<ScheduleHost['settings']> = {}, lastScheduledDay = ''): ScheduleHost & { runs: string[][]; busy: string[] } {
 	const h = {
 		settings: { runTime: '23:30', catchUpMissedDays: true, consentVersion: 1, claude: { enabled: true }, codex: { enabled: false }, chatgpt: { enabled: false }, ...over },
-		progress: { lastScheduledDay },
+		progress: { lastScheduledDay } as { lastScheduledDay: string; retry?: { day: string; since: number } },
 		runs: [] as string[][],
 		zone: () => 'Asia/Tokyo',
 		today: (nowMs = Date.now()) => diaryDay(nowMs, 'Asia/Tokyo', 4),
@@ -66,15 +66,27 @@ test('a run that finds today in an open preview collects it again once the previ
 });
 
 test('a retry is dropped when you wrote the open preview yourself', async () => {
-	const h = host() as ReturnType<typeof host> & { writtenInPreview: (day: string) => boolean };
-	const written = new Set<string>();
-	h.writtenInPreview = day => written.has(day);
+	const h = host() as ReturnType<typeof host> & { writtenInPreview: (day: string, since: number) => boolean };
+	const written = new Map<string, number>();
+	h.writtenInPreview = (day, since) => (written.get(day) ?? -1) >= since;
+	written.set('2026-03-10', T('2026-03-10T12:00:00'));
 	const s = new Scheduler(h);
 	h.busy = ['2026-03-10'];
 	await s.check(T('2026-03-10T23:30:00'));
-	written.add('2026-03-10');
+	await s.check(T('2026-03-10T23:30:30'));
+	assert.equal(h.runs.length, 2, 'a write at noon does not count: the preview open at the run time was not written');
+	written.set('2026-03-10', T('2026-03-10T23:31:00'));
 	h.busy = [];
 	await s.check(T('2026-03-10T23:31:00'));
 	await s.check(T('2026-03-10T23:32:00'));
-	assert.equal(h.runs.length, 1, 'nothing collected again over what you wrote');
+	assert.equal(h.runs.length, 2, 'nothing collected again over what you wrote');
+	assert.equal(h.progress.retry, undefined);
+});
+
+test('a retry left over when Obsidian was closed is collected on the next start', async () => {
+	const h = host({}, '2026-03-10');
+	h.progress.retry = { day: '2026-03-10', since: T('2026-03-10T23:30:00') };
+	await new Scheduler(h).start(T('2026-03-11T09:00:00'));
+	assert.deepEqual(h.runs[0], ['2026-03-10']);
+	assert.equal(h.progress.retry, undefined);
 });

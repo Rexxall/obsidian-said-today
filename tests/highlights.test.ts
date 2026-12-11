@@ -61,3 +61,9 @@ test('messages that differ only in a decimal point are both kept when they fill 
 	const picked = pickHighlights([...strong, u(10, 'Set the margin to 1.5 px'), u(11, 'Set the margin to 15 px')], 10, []);
 	assert.ok(picked.some(p => p.text.includes('1.5 px')) && picked.some(p => p.text.includes('15 px')), JSON.stringify(picked.map(p => p.text)));
 });
+
+test('a ratio and a decimal are different messages', () => {
+	const u = (at: number, text: string, sessionId: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: sessionId, text, context: '', hasImage: false });
+	const picked = pickHighlights([u(1, 'Set the scale to 1:5', 'a'), u(2, 'Set the scale to 1.5', 'b')], 10, []);
+	assert.equal(picked.length, 2, JSON.stringify(picked.map(p => p.text)));
+});
