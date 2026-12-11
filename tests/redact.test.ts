@@ -43,7 +43,8 @@ test('card numbers pass a checksum; phones with a country code; passwords in mor
 	assert.ok(luhn('4111111111111111') && !luhn('4111111111111112') && !luhn('0000000000000000'));
 	assert.equal(run('call +81 90-1234-5678 or (03) 1234-5678').text, 'call [phone removed] or [phone removed]');
 	assert.equal(run('mobile 09012345678').text, 'mobile [phone removed]');
-	assert.equal(run('password: tomato-2026, check it').text, 'password: [removed], check it');
+	// As in 0.3.0, a comma right after the value goes with it.
+	assert.equal(run('password: tomato-2026, check it').text, 'password: [removed] check it');
 	assert.equal(run('pw is hunter2 ok').text, 'pw is [removed] ok');
 	assert.equal(run('login admin / pass tomato2026').text, 'login admin / pass [removed]');
 	assert.equal(run('パスワードは abc-999 です').text, 'パスワードは [removed] です');

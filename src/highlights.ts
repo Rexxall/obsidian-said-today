@@ -92,8 +92,8 @@ export function pickHighlights<T extends Pick<Utterance, 'source' | 'sessionId' 
 	// A quiet day with one long conversation still fills up.
 	for (const c of held) {
 		if (chosen.length >= max) break;
-		if (said.has(bare(c.u.text))) continue;
-		said.add(bare(c.u.text));
+		if (said.has(sameWords(c.u.text))) continue;
+		said.add(sameWords(c.u.text));
 		chosen.push(c);
 	}
 	return chosen.sort((a, b) => a.u.at - b.u.at || a.index - b.index).map(c => c.u);

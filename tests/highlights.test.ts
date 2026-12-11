@@ -54,3 +54,10 @@ test('messages that differ only in a decimal point are both kept', () => {
 	], 10, []);
 	assert.equal(picked.length, 2, JSON.stringify(picked.map(p => p.text)));
 });
+
+test('messages that differ only in a decimal point are both kept when they fill up a quiet day', () => {
+	const u = (at: number, text: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId: 'a', sessionTitle: 'A', text, context: '', hasImage: false });
+	const strong = Array.from({ length: PER_CONVERSATION }, (_, i) => u(i, `Remember to check the build log number ${i} before the release`));
+	const picked = pickHighlights([...strong, u(10, 'Set the margin to 1.5 px'), u(11, 'Set the margin to 15 px')], 10, []);
+	assert.ok(picked.some(p => p.text.includes('1.5 px')) && picked.some(p => p.text.includes('15 px')), JSON.stringify(picked.map(p => p.text)));
+});

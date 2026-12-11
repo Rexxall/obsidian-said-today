@@ -321,3 +321,31 @@ test('writing re-checks the section: an edit made while the preview was open is 
 	await plugin.writeDrafts([draft({ entries: [entry({ shown: 'Something new' })] })], seenNow);
 	assert.ok(note.includes('Something new') && !note.includes('added by hand'), note);
 });
+
+// Codex re-review: a section deleted while its preview was open came back on Write; a template with empty markers
+// made the first write of a new day count as an edit and do nothing.
+test('a section deleted while the preview is open stays deleted; template markers in a new note are written into', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	const block = renderBlock(draft({ entries: [entry({ shown: 'Help me plan' })] }), grouped({ ownHeading: '## Said today' }));
+	const notes = new Map<string, string>([['2026-03-10.md', `# Day\n\n${block}\n`]]);
+	const template = `# Day\n\n<!-- said-today:start -->\n<!-- said-today:end -->\n`;
+	const app = {
+		vault: {
+			getFileByPath: (p: string) => (notes.has(p) ? { path: p } : null),
+			cachedRead: (f: { path: string }) => Promise.resolve(notes.get(f.path) ?? ''),
+			process: (f: { path: string }, fn: (t: string) => string) => { notes.set(f.path, fn(notes.get(f.path) ?? '')); return Promise.resolve(notes.get(f.path)); },
+			create: (p: string) => { notes.set(p, template); return Promise.resolve({ path: p }); },
+			getAbstractFileByPath: () => ({}),
+		},
+		workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null },
+	};
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	plugin.saveStore = () => Promise.resolve();
+	plugin.progress.written['2026-03-10'] = fingerprint(block);
+	const seen = await plugin.sectionsNow(['2026-03-10', '2026-03-11']);
+	notes.set('2026-03-10.md', '# Day\n\nmy own words only\n');
+	await plugin.writeDrafts([draft({ entries: [entry({ shown: 'Something new' })] })], seen);
+	assert.equal(notes.get('2026-03-10.md'), '# Day\n\nmy own words only\n');
+	await plugin.writeDrafts([draft({ day: '2026-03-11', entries: [entry({ day: '2026-03-11', shown: 'Fresh day' })] })], seen);
+	assert.ok(notes.get('2026-03-11.md')?.includes('Fresh day'), notes.get('2026-03-11.md'));
+});

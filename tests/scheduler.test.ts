@@ -49,15 +49,32 @@ test('missed days are caught up, at most seven, never today', async () => {
 	assert.deepEqual(off.runs, []);
 });
 
-// Codex review of 0.4.0: with a preview of today open at the run time, today was marked done and never collected again.
-test('a run that finds today already in an open preview tries again on a later minute', async () => {
+// Codex review of 0.4.0 and re-review: with a preview of today open at the run time, today was never collected again;
+// the retry must survive midnight, and must not undo what you left out if you wrote that preview yourself.
+test('a run that finds today in an open preview collects it again once the preview closes unwritten, even after midnight', async () => {
 	const h = host();
 	const s = new Scheduler(h);
 	h.busy = ['2026-03-10'];
 	await s.check(T('2026-03-10T23:30:00'));
-	assert.equal(h.progress.lastScheduledDay, '', 'not marked done');
+	await s.check(T('2026-03-10T23:31:00'));
+	assert.equal(h.runs.length, 2, 'still open: tried again, still busy');
+	h.busy = [];
+	await s.check(T('2026-03-11T00:05:00'));
+	assert.deepEqual(h.runs.at(-1), ['2026-03-10'], 'closed after midnight: yesterday is collected');
+	await s.check(T('2026-03-11T00:06:00'));
+	assert.equal(h.runs.length, 3, 'once');
+});
+
+test('a retry is dropped when you wrote the open preview yourself', async () => {
+	const h = host() as ReturnType<typeof host> & { writtenInPreview: (day: string) => boolean };
+	const written = new Set<string>();
+	h.writtenInPreview = day => written.has(day);
+	const s = new Scheduler(h);
+	h.busy = ['2026-03-10'];
+	await s.check(T('2026-03-10T23:30:00'));
+	written.add('2026-03-10');
 	h.busy = [];
 	await s.check(T('2026-03-10T23:31:00'));
-	assert.deepEqual(h.runs, [['2026-03-10'], ['2026-03-10']]);
-	assert.equal(h.progress.lastScheduledDay, '2026-03-10');
+	await s.check(T('2026-03-10T23:32:00'));
+	assert.equal(h.runs.length, 1, 'nothing collected again over what you wrote');
 });

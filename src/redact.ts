@@ -37,7 +37,8 @@ export function luhn(digits: string): boolean {
 const PASSWORD_WORDS = 'password|passwd|passcode|pwd|密码|口令|激活码|验证码|パスワード|暗証番号';
 const SHORT_PASSWORD_WORDS = 'pass|pw|pin';
 /** The value ends at a space, at closing punctuation, or at a comma or full stop followed by a space. */
-const SECRET_VALUE = `[^\\s'"，。、；：！？）]{4,}?(?=[,.;!?]?(?:\\s|$)|[，。、；：！？）'"])`;
+// As 0.3.0 had it: everything up to a space or a closing quote or bracket, trailing punctuation included.
+const SECRET_VALUE = `[^\\s'"，。、；：！？）]{4,}`;
 
 const KEY = '[key removed]';
 
@@ -52,7 +53,7 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'github', label: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, replacement: KEY },
 	{ id: 'slack', label: 'Slack token', pattern: /\bxox[abpres]-[A-Za-z0-9-]{10,}/g, replacement: KEY },
 	{ id: 'db-url', label: 'Database connection string', pattern: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/[^\s'"`<>]+/g, replacement: '[connection string removed]' },
-	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|password|passwd|pwd|sig|signature|auth|code)=)[^&#\s'"<>()[\]]{6,}/gi, replacement: '$1[removed]' },
+	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|password|passwd|pwd|sig|signature|auth|code)=)(?=[^&#\s'"<>]{4})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\))+/gi, replacement: '$1[removed]' },
 	{ id: 'password', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS})\\s*(?:is|是|为|は|[:：=])\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'password-short', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})\\s*[:：=]\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	// "pass tomato2026", "pw is hunter2": a bare space only counts when what follows looks like a secret (has a digit or a symbol).
@@ -61,7 +62,7 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'cn-id', label: 'Chinese ID number', pattern: /(?<!\d)\d{17}[\dXx](?!\d)/g, replacement: '[ID number removed]' },
 	{ id: 'cn-phone', label: 'Chinese mobile number', pattern: /(?<![\d+])1[3-9]\d{9}(?!\d)/g, replacement: '[phone removed]' },
 	{ id: 'card', label: 'Card number', pattern: /(?<![\d-])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{4}|\d{4}([ -])\d{6}\2\d{5}|\d{15,16})(?![\d-])/g, replacement: '[card number removed]', accept: cardNumber },
-	{ id: 'intl-phone', label: 'Phone number with a country code', pattern: /(?<![\w+])\+\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?\d{3,4}[ -]\d{4}|\d{1,4}[ -]\d{2,4}[ -]?\d{3,4})(?!\d)/g, replacement: '[phone removed]' },
+	{ id: 'intl-phone', label: 'Phone number with a country code', pattern: /(?<![\w+])\+\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?)?(?:\d{1,4}[ -]\d{2,4}[ -]?\d{3,4}|\d{3,4}[ -]\d{4})(?!\d)/g, replacement: '[phone removed]' },
 	{ id: 'jp-phone', label: 'Japanese phone number', pattern: /(?<![\d-])(?:0\d{1,4}-\d{1,4}-\d{4}|\(0\d{1,4}\) ?\d{1,4}-\d{4}|0[789]0\d{8})(?!\d)/g, replacement: '[phone removed]' },
 ];
 

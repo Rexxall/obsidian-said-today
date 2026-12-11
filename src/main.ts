@@ -39,6 +39,14 @@ export default class SaidTodayPlugin extends Plugin {
 	private scheduler = new Scheduler(this);
 	/** Days shown in a preview that is still open, so a catch-up and a manual run do not stack two previews of one day. */
 	private previewing = new Set<string>();
+	/** Days written from a preview this session; a scheduled retry leaves those alone. */
+	private previewWrites = new Set<string>();
+	/** Shown until a source is on. */
+	private firstRunIcon: HTMLElement | null = null;
+
+	writtenInPreview(day: string): boolean {
+		return this.previewWrites.has(day);
+	}
 
 	/** Whether any source may be read: consent given and at least one source turned on. */
 	hasSourceOn(): boolean {
@@ -57,8 +65,8 @@ export default class SaidTodayPlugin extends Plugin {
 		// Vaults that already read a source load without it, as before.
 		// It goes away as soon as a source is saved, and it always leads to a preview, never straight to a write.
 		if (!this.hasSourceOn()) {
-			const icon = this.addRibbonIcon('message-square', t('Said Today: choose what to read', 'Said Today：选择要读取的来源', 'Said Today：読み込み元を選ぶ'), () => {
-				const preview = () => { icon.remove?.(); void this.writeDays([this.today()], true); };
+			const icon = this.firstRunIcon = this.addRibbonIcon('message-square', t('Said Today: choose what to read', 'Said Today：选择要读取的来源', 'Said Today：読み込み元を選ぶ'), () => {
+				const preview = () => { icon.remove?.(); this.firstRunIcon = null; void this.writeDays([this.today()], true); };
 				if (this.hasSourceOn()) preview();
 				else new ConsentModal(this, null, saved => { if (saved && this.hasSourceOn()) preview(); }).open();
 			});
@@ -91,6 +99,8 @@ export default class SaidTodayPlugin extends Plugin {
 	}
 
 	async saveStore(): Promise<void> {
+		// A source turned on in the settings: the first-run icon has done its job.
+		if (this.firstRunIcon && this.hasSourceOn()) { this.firstRunIcon.remove?.(); this.firstRunIcon = null; }
 		const paths = Object.keys(this.progress.files);
 		if (paths.length > FILE_CACHE_LIMIT) {
 			paths.sort((a, b) => this.progress.files[a].mtime - this.progress.files[b].mtime);
@@ -156,7 +166,7 @@ export default class SaidTodayPlugin extends Plugin {
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
 			if (preview) {
-				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d, seen), onClose: release }).open();
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => { for (const x of d) this.previewWrites.add(x.day); return this.writeDrafts(d, seen); }, onClose: release }).open();
 				return open;
 			}
 		} catch (error) {
@@ -223,13 +233,21 @@ export default class SaidTodayPlugin extends Plugin {
 		const written: string[] = [];
 		const skipped: string[] = [];
 		for (const draft of drafts) {
+			const existed = !!this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day));
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
 			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
 			let changed = false;
+			// A note made just now from the daily-note template: markers in the template are not your edits.
+			const fresh = existed ? null : extractBlock(await this.app.vault.cachedRead(file));
+			const fromTemplate = fresh === null ? null : fingerprint(fresh);
 			await this.app.vault.process(file, text => {
 				const current = extractBlock(text);
 				const now = current === null ? null : fingerprint(current);
-				if (now !== null && now !== this.progress.written[draft.day] && now !== seen[draft.day]) {
+				const asWritten = now !== null && now === this.progress.written[draft.day];
+				const asSeen = draft.day in seen && now === seen[draft.day];
+				// No section now: fine, unless the preview showed one (you deleted it while the preview was open).
+				const removed = now === null && draft.day in seen && seen[draft.day] !== null;
+				if (removed || (now !== null && !asWritten && !asSeen && now !== fromTemplate)) {
 					changed = true;
 					return text;
 				}

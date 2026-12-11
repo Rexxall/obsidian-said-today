@@ -14,17 +14,39 @@ const SAMPLES = [
 	'mail alice@example.org or bob.smith+tag@example.co.jp', 'photo at img@2x.png stays',
 	'身份证 11010519491231002X', '手机 13812345678', '电话 090-1234-5678', '(03) 1234-5678', 'mobile 09012345678',
 	'card 4111 1111 1111 1111 exp 12/29', 'card 4111 1111 1111 1111 12/29', '5555-5555-5555-4444', 'amex 3782 822463 10005',
-	'call +81 90-1234-5678', 'call +1 (415) 555-0123', 'https://example.org/cb?code=abcdef123&state=1', '[doc](https://example.org/x?token=sampletoken)',
+	'call +81 90-1234-5678', 'call +1 (415) 555-0123', 'password: Kiwi123!', 'https://example.org/?password=tomato123(secretTail)', '[手册](https://example.org/?password=abcd)', 'https://example.org/cb?code=abcdef123&state=1', '[doc](https://example.org/x?token=sampletoken)',
 	'-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----',
 ];
 
-/** Words of the message that `out` no longer contains: what a redaction took out. */
-const removed = (text: string, out: string) => text.split(/\s+/).filter(w => w.length > 3 && !out.includes(w));
+/** The positions of `text` that a redaction replaced, recovered from the kept parts of its output. */
+function removedAt(text: string, out: { text: string; marks: Array<[number, number]> }): Set<number> {
+	const kept: string[] = [];
+	let at = 0;
+	for (const [start, end] of out.marks) { kept.push(out.text.slice(at, start)); at = end; }
+	kept.push(out.text.slice(at));
+	const removed = new Set<number>();
+	let cursor = 0;
+	kept.forEach((part, i) => {
+		// The last kept part ends the message; the others are found in order.
+		const found = i === kept.length - 1 ? text.length - part.length : text.indexOf(part, cursor);
+		for (let k = cursor; k < found; k++) removed.add(k);
+		cursor = found + part.length;
+	});
+	return removed;
+}
 
-test('every sample redacts at least what 0.3.0 redacted', () => {
+test('every sample redacts at least every character 0.3.0 redacted', () => {
 	for (const text of SAMPLES) {
-		const before = redact030(text, RULES_030).text;
-		const now = redact(text, BUILTIN_RULES).text;
-		for (const word of removed(text, before)) assert.ok(!now.includes(word), `0.3.0 removed "${word}" from "${text}", this version keeps it: ${now}`);
+		const before = removedAt(text, redact030(text, RULES_030));
+		const now = removedAt(text, redact(text, BUILTIN_RULES));
+		// A closing bracket 0.3.0 swallowed with a value belongs to the link around it, not to the secret (0.4.0 review, item 10).
+		const kept = [...before].filter(i => !now.has(i) && !')]'.includes(text[i]));
+		assert.deepEqual(kept.map(i => text[i]).join(''), '', `0.3.0 removed more of "${text}": now ${redact(text, BUILTIN_RULES).text}`);
 	}
+});
+
+// 0.4.0 already redacted these; a later version must not redact less.
+const SAMPLES_040 = ['?token=ab(cd)ef', 'https://example.org/cb?password=tomato123(secretTail)', 'call +44 (0)20 7946 0958 later'];
+test('samples 0.4.0 redacted stay redacted', () => {
+	for (const text of SAMPLES_040) assert.ok(redact(text, BUILTIN_RULES).count > 0 && !/secretTail|cd\)ef|7946 0958/.test(redact(text, BUILTIN_RULES).text), redact(text, BUILTIN_RULES).text);
 });

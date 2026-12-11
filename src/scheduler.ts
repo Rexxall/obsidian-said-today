@@ -11,6 +11,8 @@ export interface ScheduleHost {
 	saveStore(): Promise<void>;
 	/** Returns the days left out because a preview of them is already open. */
 	writeDays(days: string[]): Promise<string[]>;
+	/** Whether a preview of this day was written since the run found it open: then that write stands. */
+	writtenInPreview?(day: string): boolean;
 }
 
 export function canRun(h: ScheduleHost): boolean {
@@ -26,6 +28,9 @@ export function missedDays(lastScheduledDay: string, today: string): string[] {
 }
 
 export class Scheduler {
+	/** A day the run found already in an open preview, collected again once that preview is closed without writing. */
+	private pending: string | null = null;
+
 	constructor(private host: ScheduleHost) {}
 
 	/** On start: offer the days missed while Obsidian was closed. */
@@ -42,20 +47,22 @@ export class Scheduler {
 	/** Every minute: once the run time has passed, collect today once. */
 	async check(nowMs = Date.now()): Promise<void> {
 		if (!canRun(this.host)) return;
+		if (this.pending) {
+			const day = this.pending;
+			// You wrote that preview yourself: what you left out stays out. Closed without writing: collect again,
+			// whatever the time, so a preview left open past midnight does not lose the day.
+			if (this.host.writtenInPreview?.(day)) this.pending = null;
+			else if (!(await this.host.writeDays([day])).includes(day)) this.pending = null;
+			return;
+		}
 		const due = clockMinutes(this.host.settings.runTime);
 		const now = clockMinutes(clockTime(nowMs, this.host.zone()));
 		if (due === null || now === null || now < due) return;
 		const today = this.host.today(nowMs);
-		const before = this.host.progress.lastScheduledDay;
-		if (before >= today) return;
+		if (this.host.progress.lastScheduledDay >= today) return;
 		this.host.progress.lastScheduledDay = today;
 		await this.host.saveStore();
-		// A preview of today already open (opened by hand before the run time) would miss what you said since:
-		// try again on a later minute, once it is closed.
-		const busy = await this.host.writeDays([today]);
-		if (busy.includes(today)) {
-			this.host.progress.lastScheduledDay = before;
-			await this.host.saveStore();
-		}
+		// A preview of today already open (opened by hand before the run time) would miss what you said since.
+		if ((await this.host.writeDays([today])).includes(today)) this.pending = today;
 	}
 }
