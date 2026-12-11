@@ -158,3 +158,29 @@ test('the first-run path always previews, and turning the preview off while the 
 		PreviewModal.prototype.open = openBefore;
 	}
 });
+
+// Codex re-review, round 3.
+test('a source that cannot be read does not replace an existing section, and writing a preview drops a saved retry', async () => {
+	const app = { workspace: { onLayoutReady: () => undefined } };
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function (this: PreviewModal) { opened.push(this); };
+	try {
+		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		plugin.stored = { settings: { consentVersion: 1, previewBeforeWrite: false, claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'no-such-folder') } } };
+		await plugin.loadStore();
+		plugin.saveStore = () => Promise.resolve();
+		let writes = 0;
+		plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+		plugin.sectionsNow = (days: string[]) => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+		plugin.editedDays = () => Promise.resolve([]);
+		await plugin.writeDays([SAMPLE_DAY]);
+		assert.equal(writes, 0, 'kept, not replaced by "nothing found"');
+		plugin.progress.retry = { day: SAMPLE_DAY, since: 0 };
+		await plugin.writeDays([SAMPLE_DAY], true);
+		await (opened[0] as unknown as { opts: PreviewOptions }).opts.onWrite?.([{ day: SAMPLE_DAY, entries: [], reports: [], omitted: 0, picked: false }]);
+		assert.equal(plugin.progress.retry, undefined, 'the retry is gone from what is saved, so a restart does not collect the day again');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
+});

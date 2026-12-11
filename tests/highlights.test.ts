@@ -67,3 +67,8 @@ test('a ratio and a decimal are different messages', () => {
 	const picked = pickHighlights([u(1, 'Set the scale to 1:5', 'a'), u(2, 'Set the scale to 1.5', 'b')], 10, []);
 	assert.equal(picked.length, 2, JSON.stringify(picked.map(p => p.text)));
 });
+
+test('a leading-dot decimal and a whole number are different messages', () => {
+	const u = (at: number, text: string, sessionId: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: sessionId, text, context: '', hasImage: false });
+	assert.equal(pickHighlights([u(1, 'Set opacity to .5', 'a'), u(2, 'Set opacity to 5', 'b')], 10, []).length, 2);
+});

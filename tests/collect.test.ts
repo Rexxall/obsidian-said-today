@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
+import { assistantContext } from '../src/clean';
 import { CollectSettings, buildDrafts, collectDays } from '../src/collect';
 import { Utterance } from '../src/types';
 
@@ -94,4 +95,14 @@ test('with the index off, conversations are not summarized', () => {
 	assert.equal(off.conversations, undefined);
 	const [on] = buildDrafts(['2026-03-10'], [u({ text: 'remember to water the beds' })], [], settings({ dayIndex: true }));
 	assert.equal(on.conversations?.length, 1);
+});
+
+// Codex re-review, round 3: a key in italics in the assistant's line, and a cut that separated a password from its label.
+test("the assistant's line is redacted before it is shortened, italics included", () => {
+	const [d] = buildDrafts(['2026-03-10'], [
+		u({ text: 'thanks', context: assistantContext('Here it is: _sk-proj-abcdefghijklmnop1234_ done'), at: 1 }),
+		u({ sessionId: 'b', text: 'ok then', context: assistantContext(`${'filler words here '.repeat(12)}password: Hunter2Kiwi9 and more`), at: 2 }),
+	], [], settings({ pick: 'all' }));
+	const contexts = d.entries.map(e => e.contextShown).join(' | ');
+	assert.ok(!contexts.includes('abcdefghijklmnop1234') && !contexts.includes('Hunter2Kiwi9'), contexts);
 });

@@ -1,0 +1,137 @@
+// Kept verbatim from that release: its built-in rules are the floor no later version may redact less than.
+export interface RedactionRule {
+	id: string;
+	label: string;
+	pattern: RegExp;
+	/** May use $1-style groups. */
+	replacement: string;
+	/** A further check on the match, e.g. a card checksum; a match it rejects is left as typed. */
+	accept?: (match: string) => boolean;
+}
+
+/**
+ * A card number as people type it: 15 or 16 digits in a row, 4-4-4-4 groups, or Amex's 4-6-5, with one kind of
+ * separator throughout, and a valid checksum. Dates side by side, millisecond timestamps and long ids are left alone.
+ */
+export function cardNumber(match: string): boolean {
+	const seps = new Set(match.replace(/\d/g, ''));
+	if (seps.size > 1) return false;
+	const groups = match.split(/[ -]/).map(g => g.length).join('-');
+	const shaped = seps.size === 0 ? (match.length === 15 || match.length === 16) : groups === '4-4-4-4' || groups === '4-6-5';
+	return shaped && luhn(match);
+}
+
+/** The Luhn checksum card numbers carry; it keeps order numbers and timestamps of the same length out. */
+export function luhn(digits: string): boolean {
+	const d = digits.replace(/\D/g, '');
+	if (d.length < 13 || d.length > 19 || /^(\d)\1+$/.test(d)) return false;
+	let sum = 0;
+	for (let i = 0; i < d.length; i++) {
+		let n = Number(d[d.length - 1 - i]);
+		if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+		sum += n;
+	}
+	return sum % 10 === 0;
+}
+
+/** Words that name a password outright; the short ones below only count before ":" or "=" or a value with a digit. */
+const PASSWORD_WORDS = 'password|passwd|passcode|pwd|密码|口令|激活码|验证码|パスワード|暗証番号';
+const SHORT_PASSWORD_WORDS = 'pass|pw|pin';
+/** The value ends at a space, at closing punctuation, or at a comma or full stop followed by a space. */
+const SECRET_VALUE = `[^\\s'"，。、；：！？）]{4,}?(?=[,.;!?]?(?:\\s|$)|[，。、；：！？）'"])`;
+
+const KEY = '[key removed]';
+
+/** Built-in rules, applied in this order. Each runs only on text no earlier rule has already replaced. */
+export const BUILTIN_RULES: RedactionRule[] = [
+	{ id: 'private-key', label: 'Private key block', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, replacement: '[private key removed]' },
+	{ id: 'jwt', label: 'JSON web token', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, replacement: '[token removed]' },
+	{ id: 'anthropic', label: 'Anthropic key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g, replacement: KEY },
+	{ id: 'openai', label: 'OpenAI key', pattern: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/g, replacement: KEY },
+	{ id: 'google', label: 'Google API key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, replacement: KEY },
+	{ id: 'aws', label: 'AWS access key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, replacement: KEY },
+	{ id: 'github', label: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, replacement: KEY },
+	{ id: 'slack', label: 'Slack token', pattern: /\bxox[abpres]-[A-Za-z0-9-]{10,}/g, replacement: KEY },
+	{ id: 'db-url', label: 'Database connection string', pattern: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/[^\s'"`<>]+/g, replacement: '[connection string removed]' },
+	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|password|passwd|pwd|sig|signature|auth|code)=)[^&#\s'"<>]{6,}/gi, replacement: '$1[removed]' },
+	{ id: 'password', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${PASSWORD_WORDS})\\s*(?:is|是|为|は|[:：=])\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
+	{ id: 'password-short', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})\\s*[:：=]\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
+	// "pass tomato2026", "pw is hunter2": a bare space only counts when what follows looks like a secret (has a digit or a symbol).
+	{ id: 'password-bare', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${PASSWORD_WORDS}|${SHORT_PASSWORD_WORDS})\\s+(?:is\\s+)?)(?=\\S*[\\d!@#$%^&*])${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
+	{ id: 'email', label: 'Email address', pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?!(?:png|jpe?g|gif|webp|heic|mov|mp4|pdf|md)\b)[A-Za-z]{2,}/g, replacement: '[email]' },
+	{ id: 'cn-id', label: 'Chinese ID number', pattern: /(?<!\d)\d{17}[\dXx](?!\d)/g, replacement: '[ID number removed]' },
+	{ id: 'cn-phone', label: 'Chinese mobile number', pattern: /(?<![\d+])1[3-9]\d{9}(?!\d)/g, replacement: '[phone removed]' },
+	{ id: 'card', label: 'Card number', pattern: /(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])/g, replacement: '[card number removed]', accept: cardNumber },
+	{ id: 'intl-phone', label: 'Phone number with a country code', pattern: /(?<![\w+])\+\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?)?\d{1,4}[ -]\d{2,4}[ -]?\d{3,4}(?!\d)/g, replacement: '[phone removed]' },
+	{ id: 'jp-phone', label: 'Japanese phone number', pattern: /(?<![\d-])(?:0\d{1,4}-\d{1,4}-\d{4}|\(0\d{1,4}\) ?\d{1,4}-\d{4}|0[789]0\d{8})(?!\d)/g, replacement: '[phone removed]' },
+];
+
+/**
+ * Custom rules, one per line: `pattern` or `pattern => replacement`.
+ * Lines that are not valid regular expressions are reported, not applied.
+ */
+export function parseCustomRules(lines: string[]): { rules: RedactionRule[]; invalid: string[] } {
+	const rules: RedactionRule[] = [];
+	const invalid: string[] = [];
+	lines.forEach((line, index) => {
+		const trimmed = line.trim();
+		if (!trimmed || trimmed.startsWith('#')) return;
+		const arrow = trimmed.indexOf('=>');
+		const source = arrow === -1 ? trimmed : trimmed.slice(0, arrow).trim();
+		const replacement = arrow === -1 ? '[removed]' : trimmed.slice(arrow + 2).trim() || '[removed]';
+		try {
+			rules.push({ id: `custom-${index}`, label: 'Custom rule', pattern: new RegExp(source, 'gu'), replacement });
+		} catch {
+			try {
+				rules.push({ id: `custom-${index}`, label: 'Custom rule', pattern: new RegExp(source, 'g'), replacement });
+			} catch {
+				invalid.push(trimmed);
+			}
+		}
+	});
+	return { rules, invalid };
+}
+
+export interface Redacted {
+	text: string;
+	/** [start, end) ranges in `text` that were replaced. */
+	marks: Array<[number, number]>;
+	count: number;
+}
+
+interface Segment { text: string; marked: boolean }
+
+function expand(replacement: string, match: RegExpMatchArray): string {
+	return replacement.replace(/\$(\d)/g, (_, n: string) => match[Number(n)] ?? '');
+}
+
+/** Applies the rules left to right; replaced text is never scanned again, so markers cannot be re-redacted. */
+export function redact(text: string, rules: RedactionRule[]): Redacted {
+	let segments: Segment[] = [{ text, marked: false }];
+	let count = 0;
+	for (const rule of rules) {
+		const re = new RegExp(rule.pattern.source, rule.pattern.flags.includes('g') ? rule.pattern.flags : `${rule.pattern.flags}g`);
+		const next: Segment[] = [];
+		for (const seg of segments) {
+			if (seg.marked || !seg.text) { next.push(seg); continue; }
+			let last = 0;
+			for (const m of seg.text.matchAll(re)) {
+				const start = m.index ?? 0;
+				if (!m[0] || (rule.accept && !rule.accept(m[0]))) continue;
+				if (start > last) next.push({ text: seg.text.slice(last, start), marked: false });
+				next.push({ text: expand(rule.replacement, m), marked: true });
+				count++;
+				last = start + m[0].length;
+			}
+			if (last < seg.text.length) next.push({ text: seg.text.slice(last), marked: false });
+		}
+		segments = next;
+	}
+	const marks: Array<[number, number]> = [];
+	let out = '';
+	for (const seg of segments) {
+		if (seg.marked) marks.push([out.length, out.length + seg.text.length]);
+		out += seg.text;
+	}
+	return { text: out, marks, count };
+}

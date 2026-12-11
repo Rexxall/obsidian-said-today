@@ -84,8 +84,8 @@ export function escapeBody(text: string): string {
  * request (Obsidian would load the image as soon as it renders). The note itself is written unchanged.
  */
 export function withoutRemoteImages(markdown: string): string {
-	// Every image embed, whatever its form (inline, with brackets in the alt text, by reference), shows as text.
-	return markdown.replace(/(^|[^\\])!\[/g, '$1\\![');
+	// Every "![" becomes "&#33;[": no form of image embed survives (inline, by reference, after backslashes).
+	return markdown.replace(/!\[/g, '&#33;[');
 }
 
 /** The markers with nothing but blank lines between them. */

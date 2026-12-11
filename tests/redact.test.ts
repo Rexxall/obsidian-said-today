@@ -92,3 +92,8 @@ test('a link keeps its closing bracket when the secret in it is bracketed', () =
 	assert.equal(run('[手册](https://example.org/?password=[abcd])').text, '[手册](https://example.org/?password=[removed])');
 	assert.equal(run('see ?code=2026 here').text, 'see ?code=2026 here', 'short values of other keys stay as in 0.4.0');
 });
+
+test('a link whose path has brackets keeps its own closing bracket; one-letter passwords stay as before', () => {
+	assert.equal(run('[手册](https://example.org/a(b)/?password=abcd)').text, '[手册](https://example.org/a(b)/?password=[removed])');
+	assert.equal(run('see ?password=a here').text, 'see ?password=a here');
+});

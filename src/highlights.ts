@@ -35,7 +35,7 @@ function weight(s: string): number {
 const bare = (s: string) => s.toLowerCase().replace(/[\s.,!?;:~。，、！？；：…・「」"'“”（）()]+/g, '');
 /** What counts as the same message said twice: punctuation and spacing aside, but a point or colon between digits stays (1.5 px is not 15 px). */
 const SEPARATOR_NAMES: Record<string, string> = { '.': 'dot', ',': 'comma', ':': 'colon', '/': 'slash' };
-const sameWords = (s: string) => bare(s.replace(/(\d)([.,:/])(?=\d)/g, (_m, d: string, sep: string) => `${d}_${SEPARATOR_NAMES[sep]}_`));
+const sameWords = (s: string) => bare(s.replace(/[.,:/](?=\d)|(?<=\d)[.,:/]/g, (sep: string) => `_${SEPARATOR_NAMES[sep]}_`));
 
 /**
  * How much a message is worth keeping as a highlight, or null when it is not one at all:

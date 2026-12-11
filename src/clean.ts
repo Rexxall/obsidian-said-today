@@ -78,13 +78,20 @@ export function cleanUserText(raw: string, extraSkipPrefixes: string[] = []): Cl
 }
 
 /** The tail of what the assistant said last, flattened to one line. */
-export function assistantContext(text: string, max = 120): string {
+export function assistantContext(text: string, max = 2000): string {
 	let t = (text || '').replace(/```[\s\S]*?```/g, ' ');
-	// Underscores stay: keys such as ghp_… and github_pat_… must reach redaction whole.
-	t = t.replace(/[#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-	// Cut at a word boundary, so a key is never kept without the prefix that marks it as one.
+	// Markdown marks go; an underscore inside a word stays, so keys such as ghp_… and github_pat_… reach redaction whole.
+	t = t.replace(/[#*`>|]+/g, ' ').replace(/(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1 ').replace(/\s+/g, ' ').trim();
+	// Only a generous cut here: the short one comes after redaction (see shortContext), so a cut never separates a
+	// password from the word that marks it.
 	if (t.length > max) t = `…${t.slice(-max).replace(/^\S*\s+/, '')}`;
 	return t;
+}
+
+/** The assistant's line as shown: its last `max` characters, cut between words, after it has been redacted. */
+export function shortContext(text: string, max = 120): string {
+	if (text.length <= max) return text;
+	return `…${text.slice(-max).replace(/^\S*\s+/, '')}`;
 }
 
 /** Collapses an utterance to one line for a list item. */

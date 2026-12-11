@@ -1,3 +1,6 @@
+import { BUILTIN_RULES as RULES_030 } from './legacy/redact-0.3.0';
+import { BUILTIN_RULES as RULES_040 } from './legacy/redact-0.4.0';
+
 export interface RedactionRule {
 	id: string;
 	label: string;
@@ -55,8 +58,8 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'db-url', label: 'Database connection string', pattern: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/[^\s'"`<>]+/g, replacement: '[connection string removed]' },
 	// A value may hold brackets in pairs (?token=ab(cd)ef); a closing bracket with no partner belongs to the link around it.
 	// Outside a Markdown link a closing bracket right after the value may be part of it, as 0.3.0 assumed.
-	{ id: 'url-password-bare', label: 'Password in a link', pattern: /(?<!\]\([^\s()]*)([?&#](?:password|passwd|pwd|pass)=)(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+\)?/gi, replacement: '$1[removed]' },
-	{ id: 'url-password', label: 'Password in a link', pattern: /([?&#](?:password|passwd|pwd|pass)=)(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
+	{ id: 'url-password-bare', label: 'Password in a link', pattern: /(?<!\]\((?:[^\s()]|\([^\s()]*\))*)([?&#](?:password|passwd|pwd|pass)=)(?=[^&#\s'"<>]{4})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+\)?/gi, replacement: '$1[removed]' },
+	{ id: 'url-password', label: 'Password in a link', pattern: /([?&#](?:password|passwd|pwd|pass)=)(?=[^&#\s'"<>]{4})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
 	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|sig|signature|auth|code)=)(?=[^&#\s'"<>]{6})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
 	{ id: 'password', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS})\\s*(?:is|是|为|は|[:：=])\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'password-short', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})\\s*[:：=]\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
@@ -103,39 +106,89 @@ export interface Redacted {
 	count: number;
 }
 
-interface Segment { text: string; marked: boolean }
 
 function expand(replacement: string, match: RegExpMatchArray): string {
 	return replacement.replace(/\$(\d)/g, (_, n: string) => match[Number(n)] ?? '');
 }
 
 /** Applies the rules left to right; replaced text is never scanned again, so markers cannot be re-redacted. */
-export function redact(text: string, rules: RedactionRule[]): Redacted {
-	let segments: Segment[] = [{ text, marked: false }];
-	let count = 0;
+/** One match, in positions of the original text. Characters from `secret` to `end` are the ones taken out. */
+interface Span { start: number; secret: number; end: number; text: string }
+
+/** Every match of the rules, applied one after another as before: a rule never looks inside an earlier match. */
+function matchSpans(text: string, rules: RedactionRule[]): Span[] {
+	let free: Array<[number, number]> = [[0, text.length]];
+	const spans: Span[] = [];
 	for (const rule of rules) {
 		const re = new RegExp(rule.pattern.source, rule.pattern.flags.includes('g') ? rule.pattern.flags : `${rule.pattern.flags}g`);
-		const next: Segment[] = [];
-		for (const seg of segments) {
-			if (seg.marked || !seg.text) { next.push(seg); continue; }
+		const next: Array<[number, number]> = [];
+		for (const [from, to] of free) {
+			const part = text.slice(from, to);
 			let last = 0;
-			for (const m of seg.text.matchAll(re)) {
-				const start = m.index ?? 0;
+			for (const m of part.matchAll(re)) {
+				const at = m.index ?? 0;
 				if (!m[0] || (rule.accept && !rule.accept(m[0]))) continue;
-				if (start > last) next.push({ text: seg.text.slice(last, start), marked: false });
-				next.push({ text: expand(rule.replacement, m), marked: true });
-				count++;
-				last = start + m[0].length;
+				if (at > last) next.push([from + last, from + at]);
+				// "$1[removed]" keeps its first group (the label, such as "password="): only what follows is taken out.
+				const kept = rule.replacement.startsWith('$1') && m[1] ? m[1].length : 0;
+				spans.push({ start: from + at, secret: from + at + kept, end: from + at + m[0].length, text: expand(rule.replacement, m) });
+				last = at + m[0].length;
 			}
-			if (last < seg.text.length) next.push({ text: seg.text.slice(last), marked: false });
+			if (last < part.length) next.push([from + last, to]);
 		}
-		segments = next;
+		free = next;
 	}
+	return spans.sort((a, b) => a.start - b.start);
+}
+
+/** A closing bracket that ends a Markdown link opened earlier on the same line: it belongs to the link, not to a secret. */
+function closesLink(text: string, i: number): boolean {
+	if (text[i] !== ')') return false;
+	const lineStart = text.lastIndexOf('\n', i) + 1;
+	const open = text.lastIndexOf('](', i);
+	if (open < lineStart) return false;
+	const inside = text.slice(open + 2, i);
+	return !/\s/.test(inside) && (inside.match(/\(/g)?.length ?? 0) === (inside.match(/\)/g)?.length ?? 0);
+}
+
+/**
+ * With the built-in rules on, nothing is taken out less than 0.3.0 or 0.4.0 took out: whatever their rules would have
+ * removed and today's did not is removed too. Only a closing bracket that ends a Markdown link is left to the link.
+ */
+function withFloor(text: string, spans: Span[]): Span[] {
+	const covered = new Uint8Array(text.length);
+	for (const s of spans) for (let k = s.start; k < s.end; k++) covered[k] = 1;
+	const missing = new Uint8Array(text.length);
+	let any = false;
+	for (const floor of [matchSpans(text, RULES_030), matchSpans(text, RULES_040)]) {
+		for (const s of floor) for (let k = s.secret; k < s.end; k++) {
+			if (!covered[k] && !closesLink(text, k)) { missing[k] = 1; any = true; }
+		}
+	}
+	if (!any) return spans;
+	const added: Span[] = [];
+	for (let k = 0; k < text.length; k++) {
+		if (!missing[k]) continue;
+		let e = k;
+		while (e < text.length && missing[e]) e++;
+		added.push({ start: k, secret: k, end: e, text: '[removed]' });
+		k = e;
+	}
+	return [...spans, ...added].sort((a, b) => a.start - b.start);
+}
+
+export function redact(text: string, rules: RedactionRule[]): Redacted {
+	let spans = matchSpans(text, rules);
+	if (rules.includes(BUILTIN_RULES[0])) spans = withFloor(text, spans);
 	const marks: Array<[number, number]> = [];
 	let out = '';
-	for (const seg of segments) {
-		if (seg.marked) marks.push([out.length, out.length + seg.text.length]);
-		out += seg.text;
+	let at = 0;
+	for (const s of spans) {
+		out += text.slice(at, s.start);
+		marks.push([out.length, out.length + s.text.length]);
+		out += s.text;
+		at = s.end;
 	}
-	return { text: out, marks, count };
+	out += text.slice(at);
+	return { text: out, marks, count: spans.length };
 }

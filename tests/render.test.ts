@@ -295,8 +295,9 @@ test('with the index on, timeline lines name each conversation as the index does
 test('the preview shows every image embed as text, whatever its form, so opening it loads nothing', () => {
 	const md = 'a ![chart](https://example.org/c.png) b ![chart [Q4]](https://example.org/q.png) c ![x][ref]\n\n[ref]: https://example.org/r.png\nd ![local](./chart.png) e \\![done]';
 	const safe = withoutRemoteImages(md);
-	assert.ok(!/(^|[^\\])!\[/.test(safe), safe);
-	assert.ok(safe.includes('example.org/q.png') && safe.includes('\\![done]'), safe);
+	assert.ok(!safe.includes('!['), safe);
+	assert.ok(safe.includes('example.org/q.png'), safe);
+	assert.ok(!withoutRemoteImages('\\\\![图](https://example.org/p.png)').includes('!['), 'two backslashes before it too');
 });
 
 // Codex review of 0.4.0: a section edited while its preview was open was replaced on Write, the edit lost.
@@ -381,6 +382,37 @@ test('a deleted note or a section deleted with the preview off is not put back; 
 	assert.equal(notes.get('2026-03-10.md'), '# Day\n\nmine\n');
 	// A template's markers already hold words of yours (a sync landed first): kept.
 	template = `# Day\n\n<!-- said-today:start -->\nmy own note\n<!-- said-today:end -->\n`;
-	await plugin.writeDrafts([draft({ day: '2026-03-12', entries: [entry({ day: '2026-03-12', shown: 'Fresh day' })] })], { '2026-03-12': null });
+	await plugin.writeDrafts([draft({ day: '2026-03-12', entries: [entry({ day: '2026-03-12', shown: 'Fresh day' })] })], await plugin.sectionsNow(['2026-03-12']));
 	assert.ok(notes.get('2026-03-12.md')?.includes('my own note') && !notes.get('2026-03-12.md')?.includes('Fresh day'), notes.get('2026-03-12.md'));
+});
+
+// Codex re-review, round 3.
+test('emptying a section in an open preview, or deleting a note that had no section, is kept; an empty template section is written into', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	const block = renderBlock(draft({ entries: [entry({ shown: 'Help me plan' })] }), grouped({ ownHeading: '## Said today' }));
+	const empty = `<!-- said-today:start -->\n<!-- said-today:end -->`;
+	const notes = new Map<string, string>([['2026-03-10.md', `# Day\n\n${block}\n`], ['2026-03-11.md', '# Day\n\nno section yet\n'], ['2026-03-12.md', `# Day\n\n${empty}\n`]]);
+	const app = {
+		vault: {
+			getFileByPath: (p: string) => (notes.has(p) ? { path: p } : null),
+			cachedRead: (f: { path: string }) => Promise.resolve(notes.get(f.path) ?? ''),
+			process: (f: { path: string }, fn: (t: string) => string) => { notes.set(f.path, fn(notes.get(f.path) ?? '')); return Promise.resolve(notes.get(f.path)); },
+			create: (p: string) => { notes.set(p, ''); return Promise.resolve({ path: p }); },
+			getAbstractFileByPath: () => ({}),
+		},
+		workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null },
+	};
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	plugin.saveStore = () => Promise.resolve();
+	plugin.progress.written['2026-03-10'] = fingerprint(block);
+	const days = ['2026-03-10', '2026-03-11', '2026-03-12'];
+	assert.deepEqual(await plugin.editedDays(days), [], 'an empty template section is not an edit');
+	const seen = await plugin.sectionsNow(days);
+	notes.set('2026-03-10.md', `# Day\n\n${empty}\n`);
+	notes.delete('2026-03-11.md');
+	const d = (day: string) => draft({ day, entries: [entry({ day, shown: 'Something new' })] });
+	await plugin.writeDrafts(days.map(d), seen);
+	assert.equal(notes.get('2026-03-10.md'), `# Day\n\n${empty}\n`, 'the emptied section stays empty');
+	assert.equal(notes.has('2026-03-11.md'), false, 'the deleted note is not made again');
+	assert.ok(notes.get('2026-03-12.md')?.includes('Something new'), 'the template section is filled');
 });

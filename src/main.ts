@@ -6,7 +6,7 @@ import { dailyNoteConfig, dailyNotePath, ensureDailyNote } from './dailyNote';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal, PreviewOptions } from './previewModal';
-import { RenderOptions, applyBlock, extractBlock, fingerprint, isEmptyBlock, renderBlock, resolveQuotes } from './render';
+import { RenderOptions, applyBlock, extractBlock, fingerprint, isEmptyBlock, renderBlock, resolveQuotes, unread } from './render';
 import { sampleDrafts } from './sample';
 import { Scheduler } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings, migrateSettings } from './settings';
@@ -28,6 +28,10 @@ interface Store {
 	settings: SaidTodaySettings;
 	progress: Progress;
 }
+
+/** sectionsNow(): the day's note does not exist; its section is empty. */
+const NO_NOTE = '\u0000no note';
+const EMPTY_SECTION = '\u0000empty';
 
 const DEFAULT_PROGRESS: Progress = { lastScheduledDay: '', lastWrittenDay: '', files: {}, written: {} };
 const WRITTEN_LIMIT = 120;
@@ -169,7 +173,7 @@ export default class SaidTodayPlugin extends Plugin {
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
 			if (preview) {
-				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => { for (const x of d) this.previewWrites.set(x.day, Date.now()); return this.writeDrafts(d, seen); }, onClose: release }).open();
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => { for (const x of d) { this.previewWrites.set(x.day, Date.now()); if (this.progress.retry?.day === x.day) this.progress.retry = undefined; } return this.writeDrafts(d, seen); }, onClose: release }).open();
 				return open;
 			}
 		} catch (error) {
@@ -179,7 +183,14 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		// Without a preview there is no one to ask, so a section that may hold your edits is left alone.
 		if (edited.length) this.noticeSkipped(edited);
-		const kept = drafts.filter(d => !edited.includes(d.day));
+		// Nothing listed because a source could not be read: an existing section is kept rather than replaced by that.
+		const unreadable = drafts.filter(d => !d.entries.length && d.reports.some(unread) && seen[d.day] !== null && seen[d.day] !== NO_NOTE && seen[d.day] !== EMPTY_SECTION).map(d => d.day);
+		if (unreadable.length) new Notice(t(
+			`Not written: ${unreadable.join(', ')}. A source could not be read, so the section already there was kept.`,
+			`已跳过 ${unreadable.join('、')}：有来源读不到，保留了日记里原有的这一节。`,
+			`${unreadable.join('、')} は書き込みませんでした。読み込めない対象があるため、既存のセクションをそのままにしました。`,
+		), 10000);
+		const kept = drafts.filter(d => !edited.includes(d.day) && !unreadable.includes(d.day));
 		if (kept.length) await this.writeDrafts(kept);
 		return open;
 	}
@@ -190,8 +201,10 @@ export default class SaidTodayPlugin extends Plugin {
 		const now: Record<string, string | null> = {};
 		for (const day of days) {
 			const file = this.app.vault.getFileByPath(dailyNotePath(cfg, day));
-			const block = file ? extractBlock(await this.app.vault.cachedRead(file)) : null;
-			now[day] = block === null ? null : fingerprint(block);
+			if (!file) { now[day] = NO_NOTE; continue; }
+			const block = extractBlock(await this.app.vault.cachedRead(file));
+			// An empty section (markers alone, as a daily-note template may have them) holds nothing of yours.
+			now[day] = block === null ? null : isEmptyBlock(block) ? EMPTY_SECTION : fingerprint(block);
 		}
 		return now;
 	}
@@ -202,7 +215,7 @@ export default class SaidTodayPlugin extends Plugin {
 	 */
 	async editedDays(days: string[], now?: Record<string, string | null>): Promise<string[]> {
 		const sections = now ?? await this.sectionsNow(days);
-		return days.filter(day => sections[day] != null && sections[day] !== this.progress.written[day]);
+		return days.filter(day => sections[day] != null && sections[day] !== NO_NOTE && sections[day] !== EMPTY_SECTION && sections[day] !== this.progress.written[day]);
 	}
 
 	/** Made-up logs bundled with the plugin, shown in the usual preview with no way to write. Needs no folder access. */
@@ -238,20 +251,20 @@ export default class SaidTodayPlugin extends Plugin {
 		for (const draft of drafts) {
 			const known = this.progress.written[draft.day];
 			const shown = draft.day in seen ? seen[draft.day] : undefined;
-			// A section the plugin wrote, or the preview showed, that is gone now was removed by you: not put back.
-			const expected = shown ?? known ?? null;
-			if (expected !== null && !this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day))) { skipped.push(draft.day); continue; }
+			const exists = !!this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day));
+			// The note was there when the preview opened, or holds a section the plugin wrote: gone now means you removed it.
+			if (!exists && ((shown !== undefined && shown !== NO_NOTE) || (shown === undefined && known))) { skipped.push(draft.day); continue; }
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
 			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
 			let changed = false;
 			await this.app.vault.process(file, text => {
 				const current = extractBlock(text);
-				const now = current === null ? null : fingerprint(current);
-				// An empty section (the markers alone, as a daily-note template may have them) holds nothing of yours.
-				const empty = current !== null && isEmptyBlock(current);
-				const removed = now === null && expected !== null;
-				const edited = now !== null && !empty && now !== known && now !== shown;
-				if (removed || edited) {
+				const now = current === null ? null : isEmptyBlock(current) ? EMPTY_SECTION : fingerprint(current);
+				// What the section may be right now without holding anything of yours.
+				const expected = shown !== undefined && shown !== NO_NOTE ? shown : known ?? null;
+				const removed = now === null && expected !== null && expected !== EMPTY_SECTION;
+				const fine = now === null || now === known || now === shown || (now === EMPTY_SECTION && (expected === null || expected === EMPTY_SECTION));
+				if (removed || !fine) {
 					changed = true;
 					return text;
 				}
