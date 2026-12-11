@@ -113,7 +113,7 @@ function expand(replacement: string, match: RegExpMatchArray): string {
 /** Applies the rules left to right; replaced text is never scanned again, so markers cannot be re-redacted. */
 /** One match, in positions of the original text: `start`..`secret` is kept as it was (a label such as "password="),
  *  `secret`..`end` is taken out and `mask` put in its place. */
-interface Span { start: number; secret: number; end: number; mask: string }
+interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean }
 
 /** Every match of the rules, applied one after another as before: a rule never looks inside an earlier match. */
 function matchSpans(text: string, rules: RedactionRule[]): Span[] {
@@ -133,7 +133,7 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 				// something follows it; otherwise the whole match is replaced by the expansion, as before.
 				const full = expand(rule.replacement, m);
 				const label = rule.replacement.startsWith('$1') && m[1] && m[0].startsWith(m[1]) && m[1].length < m[0].length && full.startsWith(m[1]) ? m[1] : '';
-				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask: full.slice(label.length) });
+				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask: full.slice(label.length), custom: !BUILTIN_RULES.includes(rule) });
 				last = at + m[0].length;
 			}
 			if (last < part.length) next.push([from + last, to]);
@@ -143,13 +143,28 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 	return spans;
 }
 
+/** `text` with each run of Markdown marks and underscores as one space; `from`/`to` give each character's place in `text`. */
+function flatten(text: string): { text: string; from: number[]; to: number[] } {
+	let out = '';
+	const from: number[] = [], to: number[] = [];
+	for (let k = 0; k < text.length;) {
+		if (/[#*`>|_]/.test(text[k])) {
+			let e = k;
+			while (e < text.length && /[#*`>|_]/.test(text[e])) e++;
+			out += ' '; from.push(k); to.push(e); k = e;
+		} else { out += text[k]; from.push(k); to.push(k + 1); k++; }
+	}
+	return { text: out, from, to };
+}
+
 /** A closing bracket that ends a Markdown link `[text](…)` opened earlier on the same line. */
 function closesLink(text: string, i: number): boolean {
 	if (text[i] !== ')') return false;
 	const line = text.slice(text.lastIndexOf('\n', i) + 1, i + 1);
 	const offset = i + 1 - line.length;
-	// A link opens at the start of the line or after a space or punctuation, never inside a word or a value.
-	for (const m of line.matchAll(/(?<![A-Za-z0-9=/)])\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\(/g)) {
+	// A link opens at the start of the line, after a space, or after an opening bracket, quote or emphasis mark;
+	// never inside a word, a value, inline code or after a backslash.
+	for (const m of line.matchAll(/(?<=^|[\s(*"'“‘「])\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\(/g)) {
 		// Follow the link's own brackets: it closes where its depth comes back to zero.
 		let depth = 1;
 		for (let k = (m.index ?? 0) + m[0].length; k < line.length; k++) {
@@ -171,13 +186,16 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 	if (!rules.includes(BUILTIN_RULES[0])) return spans.sort((a, b) => a.start - b.start);
 	const removed = new Uint8Array(text.length);
 	for (const s of spans) removed.fill(1, s.secret, s.end);
-	// The same text with underscores read as spaces (as 0.3.0 and 0.4.0 flattened the assistant's line, and as
-	// snake_case hides words from a rule) is checked too; it has the same length, so positions match.
-	const spaced = text.replace(/_/g, ' ');
-	const extra = [matchSpans(text, RULES_030), matchSpans(text, RULES_040)];
-	if (spaced !== text) extra.push(matchSpans(spaced, rules), matchSpans(spaced, RULES_030), matchSpans(spaced, RULES_040));
-	for (const floor of extra) {
+	for (const floor of [matchSpans(text, RULES_030), matchSpans(text, RULES_040)]) {
 		for (const s of floor) for (let k = s.secret; k < s.end; k++) if (!closesLink(text, k)) removed[k] = 1;
+	}
+	// The text flattened as 0.3.0 and 0.4.0 flattened the assistant's line (Markdown marks and underscores, each run
+	// one space) is checked with the built-in and earlier rules too, so snake_case or doubled marks hide nothing.
+	const flat = flatten(text);
+	if (flat.text !== text) {
+		for (const floor of [matchSpans(flat.text, BUILTIN_RULES), matchSpans(flat.text, RULES_030), matchSpans(flat.text, RULES_040)]) {
+			for (const s of floor) for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o)) removed[o] = 1;
+		}
 	}
 	const out: Span[] = [];
 	for (let k = 0; k < text.length; k++) {
@@ -186,7 +204,9 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 		while (e < text.length && removed[e]) e++;
 		// The placeholder of today's rule that removed part of this stretch, so it still says what was there.
 		const own = spans.find(s => s.secret >= k && s.end <= e && s.secret < s.end);
-		out.push({ start: k, secret: k, end: e, mask: own?.mask ?? '[removed]' });
+		// A custom placeholder may repeat what it matched ("$1"): it goes through the built-in rules itself.
+		const mask = own ? (own.custom ? redact(own.mask, BUILTIN_RULES).text : own.mask) : '[removed]';
+		out.push({ start: k, secret: k, end: e, mask });
 		k = e;
 	}
 	return out;

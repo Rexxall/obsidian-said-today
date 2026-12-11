@@ -194,7 +194,7 @@ test('with one of two sources unreadable, a section already there is kept even t
 	await plugin.loadStore();
 	plugin.saveStore = () => Promise.resolve();
 	let writes = 0;
-	plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+	plugin.writeDrafts = (d: DayDraft[]) => { writes++; return Promise.resolve(d.map(x => x.day)); };
 	plugin.sectionsNow = (days: string[]) => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
 	plugin.editedDays = () => Promise.resolve([]);
 	await plugin.writeDays([SAMPLE_DAY]);

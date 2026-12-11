@@ -35,9 +35,9 @@ function weight(s: string): number {
 const bare = (s: string) => s.toLowerCase().replace(/[\s.,!?;:~。，、！？；：…・「」"'“”（）()]+/g, '');
 /** What counts as the same message said twice: punctuation and spacing aside, but a point or colon between digits stays (1.5 px is not 15 px). */
 const SEPARATOR_NAMES: Record<string, string> = { '.': 'dot', '．': 'dot', '。': 'dot', ',': 'comma', '，': 'comma', ':': 'colon', '：': 'colon', '/': 'slash', ' ': 'space' };
-// A separator between digits (1.5, 1：5, 80 80) or a point right before one (.5) is part of the number; one that
-// only ends a sentence (step 1.) or a label (port: 80) is not.
-const sameWords = (s: string) => bare(s.replace(/(?<=\d)[.,:/．。，：](?=\d)|(?<!\d)[.．](?=\d)|(?<=\d) (?=\d)/g, (sep: string) => `_${SEPARATOR_NAMES[sep]}_`));
+// A point or colon between digits (1.5, 1：5), a space between digits (80 80) or a point right before one (.5) is
+// part of the number; one that only ends a sentence (step 1.), a label (port: 80), a thousands comma or a slash is not.
+const sameWords = (s: string) => bare(s.replace(/(?<=\d)[.:．。：](?=\d)|(?<!\d)[.．](?=\d)|(?<=\d) (?=\d)/g, (sep: string) => `_${SEPARATOR_NAMES[sep]}_`));
 
 /**
  * How much a message is worth keeping as a highlight, or null when it is not one at all:

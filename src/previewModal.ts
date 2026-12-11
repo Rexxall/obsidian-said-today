@@ -88,9 +88,9 @@ export class PreviewModal extends Modal {
 		if (onWrite && edited.length) {
 			const dates = edited.join(', ');
 			contentEl.createDiv({ cls: 'said-today-warning', text: t(
-				`The Said today section of ${dates} may hold your own edits: it changed after it was written, or an older version wrote it. Writing replaces it, edits included.`,
-				`${dates} 日记里的 Said today 一节可能有你自己的修改：写入后改过，或由旧版本写入。写入会覆盖它，包括你的修改。`,
-				`${dates} の「Said today」セクションに手動の変更がある可能性があります（書き込み後の変更、または旧バージョンでの書き込み）。書き込むと、変更も含めて置き換わります。`,
+				`The Said today section of ${dates} may hold your own edits: it was changed, emptied or removed after it was written, the note was deleted, or an older version wrote it. Writing replaces it (or makes the note again), edits included.`,
+				`${dates} 日记里的 Said today 一节可能有你自己的修改：写入后被改过、清空、删掉，或整篇日记被删，或由旧版本写入。写入会覆盖它（或重新建出日记），包括你的修改。`,
+				`${dates} の「Said today」セクションに手動の変更がある可能性があります（書き込み後の変更・削除、ノート自体の削除、または旧バージョンでの書き込み）。書き込むと、変更も含めて置き換わります（ノートも作り直されます）。`,
 			) });
 		}
 		const body = contentEl.createDiv({ cls: 'said-today-preview-body' });
@@ -182,7 +182,7 @@ export class PreviewModal extends Modal {
 		const replaced = new Set<string>();
 		for (const e of draft.entries) for (const [start, end] of e.marks) replaced.add(e.shown.slice(start, end));
 		// Redactions in the assistant's lines have no marks; their placeholders are highlighted where they appear.
-		for (const e of draft.entries) for (const p of PLACEHOLDERS) if (e.contextShown.includes(p)) replaced.add(p);
+		if (this.opts.redactionOn && this.opts.includeContext) for (const e of draft.entries) for (const p of PLACEHOLDERS) if (e.contextShown.includes(p)) replaced.add(p);
 		void MarkdownRenderer.render(this.app, withoutRemoteImages(render(draft)), el, this.opts.sourcePath?.(draft.day) ?? '', this.markdown).then(() => markReplaced(el, replaced));
 	}
 

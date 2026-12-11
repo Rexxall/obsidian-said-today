@@ -4,7 +4,7 @@ export const MAX_CATCH_UP_DAYS = 7;
 
 /** What the scheduler needs from the plugin. */
 export interface ScheduleHost {
-	settings: { runTime: string; catchUpMissedDays: boolean; consentVersion: number; claude: { enabled: boolean }; codex: { enabled: boolean }; chatgpt: { enabled: boolean } };
+	settings: { runTime: string; dayStartHour?: number; catchUpMissedDays: boolean; consentVersion: number; claude: { enabled: boolean }; codex: { enabled: boolean }; chatgpt: { enabled: boolean } };
 	progress: { lastScheduledDay: string; retry?: { day: string; since: number } };
 	zone(): string;
 	today(nowMs?: number): string;
@@ -71,7 +71,10 @@ export class Scheduler {
 	pastRunTime(nowMs = Date.now()): boolean {
 		const due = clockMinutes(this.host.settings.runTime);
 		const now = clockMinutes(clockTime(nowMs, this.host.zone()));
-		return due !== null && now !== null && now >= due;
+		if (due === null || now === null) return false;
+		// Before the day starts (after midnight), the diary day is still yesterday's, whose run time has passed.
+		const start = (this.host.settings.dayStartHour ?? 0) * 60;
+		return now >= due || (now < start && due >= start);
 	}
 
 	/**

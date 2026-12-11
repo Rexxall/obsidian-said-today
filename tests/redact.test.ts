@@ -114,3 +114,8 @@ test('custom rules whose first group is not at the start, or that remove nothing
 	assert.equal(run('see (postgres://u:p@host/db) ok').text, 'see ([connection string removed] ok', 'the placeholder still says what was there');
 	assert.equal(run('[chart [Q4]](https://example.org/?token=123456)').text, '[chart [Q4]](https://example.org/?token=[removed])');
 });
+
+test('a custom placeholder that repeats its match goes through the built-in rules', () => {
+	const rules = [...BUILTIN_RULES, ...parseCustomRules(['sk_live_\\w+ \\(([^)]+)\\) => $1 [key]']).rules];
+	assert.ok(!redact('use sk_live_1234567890abcdef (password_is_hunter22)', rules).text.includes('hunter22'));
+});

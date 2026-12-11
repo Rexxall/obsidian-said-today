@@ -106,3 +106,11 @@ test('a preview written after the run time, before that minute was checked, stan
 	await s.check(T('2026-03-11T23:31:00'));
 	assert.deepEqual(h.runs, [['2026-03-11']], 'the waiting retry did not run and did not stop the next day');
 });
+
+test('after midnight but before the day starts, the diary day\'s run time has passed', () => {
+	const h = host({ dayStartHour: 4 } as never);
+	const s = new Scheduler(h);
+	assert.equal(s.pastRunTime(T('2026-03-11T00:35:00')), true);
+	assert.equal(s.pastRunTime(T('2026-03-11T09:00:00')), false);
+	assert.equal(s.pastRunTime(T('2026-03-11T23:31:00')), true);
+});

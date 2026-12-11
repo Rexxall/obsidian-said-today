@@ -106,3 +106,13 @@ test("the assistant's line is redacted before it is shortened, italics included"
 	const contexts = d.entries.map(e => e.contextShown).join(' | ');
 	assert.ok(!contexts.includes('abcdefghijklmnop1234') && !contexts.includes('Hunter2Kiwi9'), contexts);
 });
+
+// Review round 6 (Gemini): doubled underscores in the assistant's line, and a custom rule that repeats what it matched.
+test('doubled marks in the assistant line hide no card or phone, and a custom placeholder cannot carry a secret back', () => {
+	const [d] = buildDrafts(['2026-03-10'], [
+		u({ text: 'thanks', context: assistantContext('call +81__90-1234-5678__ or Your card: 4111__1111__1111__1111'), at: 1 }),
+		u({ sessionId: 'b', text: 'ref: ?token=]Blue4299', at: 2 }),
+	], [], settings({ pick: 'all', customRedactions: ['ref: (\\S+) => [$1]'] }));
+	const all = JSON.stringify(d.entries.map(e => [e.shown, e.contextShown]));
+	assert.ok(!/1234-5678|4111__1111|Blue4299/.test(all), all);
+});
