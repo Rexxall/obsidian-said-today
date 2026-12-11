@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Your edits are not overwritten.** Right before a day is written, its section is checked again: if it changed while the preview was open, that day is left alone and you are told. A section written by 0.3.0 or earlier, or so long ago that the plugin no longer keeps its record, counts as possibly edited: the preview warns before replacing it, and without a preview it is skipped with a notice.
+- **Redaction is back to at least what 0.3.0 removed:** `wifiPassword: …`, `db_password=…` and other keys that end in a password word are redacted again. A test now checks a set of samples against 0.3.0's rules so no later version redacts less. Also caught now: a card number followed by its expiry (`4111 1111 1111 1111 12/29`) and phones written `+1 (415) 555-0123`. A secret in a link no longer takes the link's closing bracket with it.
+- **Conversation titles are redacted** like your words. The index names every conversation of the day, including ones with nothing listed, so an address in a title was written as typed.
+- **Opening a preview never loads remote images.** In the Note view an image link to a web address shows as text; the note itself is written unchanged. The Note view now also shows the section's heading and resolves links against the day's note, so it matches what is written.
+- **The first-run icon always leads to a preview,** even with *Preview before writing* off, and goes away once a source is saved.
+- **Messages that differ only in a number are both kept** (`1.5 px` and `15 px` counted as the same follow-up).
+- **A run at the set time while today's preview is open tries again later** instead of marking today done, so what you said after opening the preview is not lost. Turning the preview off while a run reads the logs no longer leaves that day stuck as "preview already open".
+- With the index off, conversations are no longer summarized, as in 0.3.0. With it on, the Entries view names conversations as the index does, and redactions in the assistant's lines are highlighted too. A ChatGPT account is no longer called "not in the folder" while the ChatGPT source is off.
+
 ## 0.4.0
 
 - **Chinese and Japanese interface:** settings, commands, the source list, the preview and notices follow Obsidian's language (Chinese or Japanese; English for every other language). What is written into the daily note is unchanged.

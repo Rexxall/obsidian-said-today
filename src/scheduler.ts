@@ -9,7 +9,8 @@ export interface ScheduleHost {
 	zone(): string;
 	today(nowMs?: number): string;
 	saveStore(): Promise<void>;
-	writeDays(days: string[]): Promise<void>;
+	/** Returns the days left out because a preview of them is already open. */
+	writeDays(days: string[]): Promise<string[]>;
 }
 
 export function canRun(h: ScheduleHost): boolean {
@@ -45,9 +46,16 @@ export class Scheduler {
 		const now = clockMinutes(clockTime(nowMs, this.host.zone()));
 		if (due === null || now === null || now < due) return;
 		const today = this.host.today(nowMs);
-		if (this.host.progress.lastScheduledDay >= today) return;
+		const before = this.host.progress.lastScheduledDay;
+		if (before >= today) return;
 		this.host.progress.lastScheduledDay = today;
 		await this.host.saveStore();
-		await this.host.writeDays([today]);
+		// A preview of today already open (opened by hand before the run time) would miss what you said since:
+		// try again on a later minute, once it is closed.
+		const busy = await this.host.writeDays([today]);
+		if (busy.includes(today)) {
+			this.host.progress.lastScheduledDay = before;
+			await this.host.saveStore();
+		}
 	}
 }

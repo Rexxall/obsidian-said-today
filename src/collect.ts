@@ -24,6 +24,8 @@ export interface CollectSettings {
 	highlightsPerDay: number;
 	/** Extra replies that only mean "go on", skipped from highlights. */
 	skipReplies: string[];
+	/** The index of the day; when off, conversations are not summarized (as before the index existed). */
+	dayIndex?: boolean;
 	maxPerDay: number;
 	maxChars: number;
 	redact: boolean;
@@ -83,7 +85,8 @@ export function summarize(ofDay: Utterance[], rules: RedactionRule[], maxChars: 
 export function buildDrafts(days: string[], utterances: Utterance[], reports: SourceReport[], settings: CollectSettings): DayDraft[] {
 	const rules = activeRules(settings);
 	const zone = resolveZone(settings.timeZone);
-	const kept = dedupe(utterances.filter(u => !excluded(u, settings.excludeTitles)));
+	// Titles are matched against the exclusions as typed, then redacted like your words: the index names every conversation of the day.
+	const kept = dedupe(utterances.filter(u => !excluded(u, settings.excludeTitles))).map(u => (u.sessionTitle ? { ...u, sessionTitle: redact(u.sessionTitle, rules).text } : u));
 	return days.map(day => {
 		const ofDay = kept.filter(u => u.day === day);
 		const picked = settings.pick === 'highlights';
@@ -95,7 +98,7 @@ export function buildDrafts(days: string[], utterances: Utterance[], reports: So
 			const status = r.status === 'ok' && !entries ? 'empty' : r.status;
 			return { ...r, entries, status, detail: status === 'empty' && r.status === 'ok' ? 'nothing for this day' : r.detail };
 		});
-		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), conversations: summarize(ofDay, rules, settings.maxChars, zone), reports: dayReports, omitted: ofDay.length - shown.length, picked };
+		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), conversations: settings.dayIndex === false ? undefined : summarize(ofDay, rules, settings.maxChars, zone), reports: dayReports, omitted: ofDay.length - shown.length, picked };
 	});
 }
 

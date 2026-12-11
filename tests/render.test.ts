@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, extractBlock, fingerprint, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, extractBlock, fingerprint, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext, withoutRemoteImages } from '../src/render';
 import { ConversationSummary, DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
@@ -251,9 +251,10 @@ test('a section edited by hand after it was written is noticed by its fingerprin
 	assert.deepEqual(await plugin.editedDays(['2026-03-10', '2026-03-11']), []);
 	note = note.replace('Help me plan', 'Help me plan (my own note: took an hour)');
 	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
-	// A day written by an older version has no fingerprint and is not reported.
+	// A day written by an older version (or whose record was dropped) has no fingerprint, so it cannot be told apart
+	// from an edited one and is reported too (Codex review of 0.4.0: such days were overwritten without a word).
 	delete plugin.progress.written['2026-03-10'];
-	assert.deepEqual(await plugin.editedDays(['2026-03-10']), []);
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
 });
 
 
@@ -288,4 +289,35 @@ test('with the index on, timeline lines name each conversation as the index does
 	const block = renderBlock(draft({ entries: [entry({ source: 'codex', sessionId: 'u', sessionTitle: '', time: '09:02', shown: 'remember the boxes' })], conversations: [summary] }), timeline({ overview: true }));
 	const line = block.split('\n').find(l => l.startsWith('- **09:02**'));
 	assert.ok(line?.includes(' · Plan the move — '), line);
+});
+
+// Codex review of 0.4.0: rendering the preview loaded remote images, so opening it could make a request.
+test('the preview turns remote image links into text; local images and the note itself are untouched', () => {
+	const md = 'a ![chart](https://example.org/c.png) b ![](//cdn.example.org/x.gif) c ![local](./chart.png)';
+	const safe = withoutRemoteImages(md);
+	assert.ok(!/!\[[^\]]*\]\((?:https?:)?\/\//.test(safe), safe);
+	assert.ok(safe.includes('example.org/c.png') && safe.includes('![local](./chart.png)'), safe);
+});
+
+// Codex review of 0.4.0: a section edited while its preview was open was replaced on Write, the edit lost.
+test('writing re-checks the section: an edit made while the preview was open is kept and the day is skipped', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	const block = renderBlock(draft({ entries: [entry({ shown: 'Help me plan' })] }), grouped({ ownHeading: '## Said today' }));
+	let note = `# Day\n\n${block}\n`;
+	const file = { path: '2026-03-10.md' };
+	const app = {
+		vault: { getFileByPath: (p: string) => (p === file.path ? file : null), cachedRead: () => Promise.resolve(note), process: (_f: unknown, fn: (t: string) => string) => { note = fn(note); return Promise.resolve(note); } },
+		workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null },
+	};
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	plugin.saveStore = () => Promise.resolve();
+	plugin.progress.written['2026-03-10'] = fingerprint(block);
+	const seen = await plugin.sectionsNow(['2026-03-10']);
+	note = note.replace('Help me plan', 'Help me plan (added by hand while the preview was open)');
+	await plugin.writeDrafts([draft({ entries: [entry({ shown: 'Something new' })] })], seen);
+	assert.ok(note.includes('added by hand while the preview was open') && !note.includes('Something new'), note);
+	// Unchanged since the preview opened: written.
+	const seenNow = await plugin.sectionsNow(['2026-03-10']);
+	await plugin.writeDrafts([draft({ entries: [entry({ shown: 'Something new' })] })], seenNow);
+	assert.ok(note.includes('Something new') && !note.includes('added by hand'), note);
 });

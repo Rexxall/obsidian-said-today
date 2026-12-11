@@ -77,3 +77,12 @@ test('card numbers need a card shape: dates, millisecond timestamps and long ids
 	assert.equal(run('amex 3782 822463 10005').text, 'amex [card number removed]');
 	assert.equal(run('mixed 4111 1111-1111 1111').text, 'mixed 4111 1111-1111 1111');
 });
+
+// Codex review of 0.4.0 (2026-12-11): each of these was left as typed.
+test('0.4.0 gaps: camelCase password keys, links keep their closing bracket, a card followed by its expiry, US phone format', () => {
+	assert.equal(run('wifiPassword: tomato1234').text, 'wifiPassword: [removed]');
+	assert.equal(run('db_password=tomato1234 ok').text, 'db_password=[removed] ok');
+	assert.equal(run('see [the manual](https://example.org/docs?token=sampletoken) now').text, 'see [the manual](https://example.org/docs?token=[removed]) now');
+	assert.equal(run('card 4111 1111 1111 1111 12/29').text, 'card [card number removed] 12/29');
+	assert.equal(run('call +1 (415) 555-0123 today').text, 'call [phone removed] today');
+});

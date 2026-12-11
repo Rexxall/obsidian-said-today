@@ -79,6 +79,14 @@ export function escapeBody(text: string): string {
 		.replace(/<(?=[A-Za-z/!])/g, '\\<');
 }
 
+/**
+ * For the preview only: an image link to a remote address becomes plain text, so opening a preview never makes a
+ * request (Obsidian would load the image as soon as it renders). The note itself is written unchanged.
+ */
+export function withoutRemoteImages(markdown: string): string {
+	return markdown.replace(/!\[([^\]\n]*)\]\(\s*<?((?:https?:)?\/\/[^)\s>]+)>?[^)\n]*\)/gi, (_m, alt: string, url: string) => `\\[image${alt ? `: ${alt}` : ''} · ${url}\\]`);
+}
+
 /** A conversation title sits inside Markdown the plugin wrote, so every marker in it is escaped. */
 export function escapeTitle(text: string): string {
 	return text.replace(/[\\*_`[\]#<~]/g, '\\$&');

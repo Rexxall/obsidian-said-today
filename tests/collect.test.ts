@@ -77,3 +77,21 @@ test('every conversation of the day is counted, with redacted first words, even 
 	// "continue" is never a highlight, but its conversation still counts.
 	assert.ok(!draft.entries.some(e => e.sessionId === 'b'));
 });
+
+// Codex review of 0.4.0: the index named a conversation that was not listed by its raw title, so an address in it went out unredacted.
+test('conversation titles are redacted like your words, in the index and on listed entries', () => {
+	const [draft] = buildDrafts(['2026-03-10'], [
+		u({ source: 'codex', sessionId: 'x', sessionTitle: '联系 alice@example.org', text: 'ok', at: 1 }),
+		u({ sessionId: 'y', sessionTitle: 'mail bob@example.org', text: 'remember to send the report', at: 2 }),
+	], [], settings({ pick: 'highlights', highlightsPerDay: 1 }));
+	assert.ok(!JSON.stringify(draft).includes('@example.org'), JSON.stringify(draft.conversations));
+	assert.equal(draft.conversations?.find(c => c.sessionId === 'x')?.sessionTitle, '联系 [email]');
+});
+
+// Codex review of 0.4.0: with the index off, every conversation of the day was still summarized and redacted.
+test('with the index off, conversations are not summarized', () => {
+	const [off] = buildDrafts(['2026-03-10'], [u({ text: 'remember to water the beds' })], [], settings({ dayIndex: false }));
+	assert.equal(off.conversations, undefined);
+	const [on] = buildDrafts(['2026-03-10'], [u({ text: 'remember to water the beds' })], [], settings({ dayIndex: true }));
+	assert.equal(on.conversations?.length, 1);
+});

@@ -79,7 +79,8 @@ test('the sample command opens a preview with no write button and touches neithe
 		// It opens on the note as it would be written: the index and one callout per conversation.
 		const note = modal.opts.render?.(modal.drafts[0]) ?? '';
 		assert.ok(note.includes('[!abstract|said-today index]') && note.includes('[!abstract|said-today claude]'), note);
-		assert.ok(!note.includes('## Said today'), 'the preview leaves the heading out');
+		// Exactly what writing puts in the note, heading included (Codex review of 0.4.0: the preview used to leave it out).
+		assert.ok(note.includes('## Said today'), 'the preview shows the heading the note gets');
 		assert.equal(writes, 0);
 		assert.deepEqual(vaultCalls, []);
 		assert.equal(diskCalls, 0);
@@ -113,12 +114,46 @@ test('a day already in an open preview is not previewed a second time until that
 		plugin.stored = { settings: { consentVersion: 1, claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
 		await plugin.loadStore();
 		plugin.editedDays = () => Promise.resolve([]);
+		plugin.sectionsNow = () => Promise.resolve({});
 		await plugin.writeDays([SAMPLE_DAY]);
 		await plugin.writeDays([SAMPLE_DAY]);
 		assert.equal(opened.length, 1, 'the second run finds the day already in a preview');
 		(opened[0] as unknown as { opts: PreviewOptions }).opts.onClose?.();
 		await plugin.writeDays([SAMPLE_DAY]);
 		assert.equal(opened.length, 2, 'once it is closed the day can be previewed again');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
+});
+
+// Codex review of 0.4.0, items 6 and 9.
+test('the first-run path always previews, and turning the preview off while the logs are read does not lock the day', async () => {
+	const app = { workspace: { onLayoutReady: () => undefined } };
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function (this: PreviewModal) { opened.push(this); };
+	try {
+		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		plugin.stored = { settings: { consentVersion: 1, previewBeforeWrite: false, claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
+		await plugin.loadStore();
+		let writes = 0;
+		plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+		plugin.sectionsNow = () => Promise.resolve({});
+		await plugin.writeDays([SAMPLE_DAY], true);
+		assert.equal(opened.length, 1, 'a preview opens although the setting is off');
+		assert.equal(writes, 0, 'nothing is written before you press Write');
+		(opened[0] as unknown as { opts: PreviewOptions }).opts.onClose?.();
+		// Preview on when the run starts, switched off while it reads: the run still ends in its preview, and closing it frees the day.
+		plugin.settings.previewBeforeWrite = true;
+		plugin.saveStore = () => { plugin.settings.previewBeforeWrite = false; return Promise.resolve(); };
+		await plugin.writeDays([SAMPLE_DAY]);
+		assert.equal(opened.length, 2);
+		assert.equal(writes, 0);
+		(opened[1] as unknown as { opts: PreviewOptions }).opts.onClose?.();
+		plugin.settings.previewBeforeWrite = true;
+		plugin.saveStore = () => Promise.resolve();
+		await plugin.writeDays([SAMPLE_DAY]);
+		assert.equal(opened.length, 3, 'the day was not left marked as in a preview');
 	} finally {
 		PreviewModal.prototype.open = openBefore;
 	}

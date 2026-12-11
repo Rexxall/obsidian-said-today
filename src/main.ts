@@ -55,10 +55,12 @@ export default class SaidTodayPlugin extends Plugin {
 		this.addCommand({ id: 'review-folders', name: t('Review folders read outside the vault', '查看读取的库外文件夹', '保管庫の外で読み取るフォルダを確認'), callback: () => new ConsentModal(this, null, () => undefined).open() });
 		// Until a source is on there is nothing to run, so a first-time user gets one ribbon icon that opens the source list.
 		// Vaults that already read a source load without it, as before.
+		// It goes away as soon as a source is saved, and it always leads to a preview, never straight to a write.
 		if (!this.hasSourceOn()) {
-			this.addRibbonIcon('message-square', t('Said Today: choose what to read', 'Said Today：选择要读取的来源', 'Said Today：読み込み元を選ぶ'), () => {
-				if (this.hasSourceOn()) void this.writeDays([this.today()]);
-				else new ConsentModal(this, null, saved => { if (saved && this.hasSourceOn()) void this.writeDays([this.today()]); }).open();
+			const icon = this.addRibbonIcon('message-square', t('Said Today: choose what to read', 'Said Today：选择要读取的来源', 'Said Today：読み込み元を選ぶ'), () => {
+				const preview = () => { icon.remove?.(); void this.writeDays([this.today()], true); };
+				if (this.hasSourceOn()) preview();
+				else new ConsentModal(this, null, saved => { if (saved && this.hasSourceOn()) preview(); }).open();
 			});
 		}
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
@@ -109,26 +111,30 @@ export default class SaidTodayPlugin extends Plugin {
 	}
 
 	/** Collects the days, previews them when that is on, and writes them into the daily notes. */
-	async writeDays(days: string[]): Promise<void> {
+	/**
+	 * Collects the days and writes them, through the preview when it is on (or `forcePreview`). Returns the days left
+	 * out because a preview of them is already open, so the scheduler can try them again once it closes.
+	 */
+	async writeDays(days: string[], forcePreview = false): Promise<string[]> {
 		if (this.settings.consentVersion < CONSENT_VERSION) {
-			new ConsentModal(this, null, saved => { if (saved) void this.writeDays(days); }).open();
-			return;
+			new ConsentModal(this, null, saved => { if (saved) void this.writeDays(days, forcePreview); }).open();
+			return [];
 		}
-		if (!this.settings.claude.enabled && !this.settings.codex.enabled && !this.settings.chatgpt.enabled) {
+		if (!this.hasSourceOn()) {
 			new Notice(t('Turn on at least one source in the plugin settings first.', '请先在插件设置中开启至少一个来源。', 'プラグイン設定で、読み込み元を少なくとも1つ有効にしてください。'));
-			return;
+			return [];
 		}
-		if (this.settings.previewBeforeWrite) {
-			const open = days.filter(d => this.previewing.has(d));
-			if (open.length) {
-				const dates = open.join(', ');
-				new Notice(t(`The preview of ${dates} is already open.`, `${dates} 的预览已打开。`, `${dates} のプレビューはすでに開いています。`));
-			}
+		// Decided once: turning the setting off while the logs are read must not leave days marked as in a preview.
+		const preview = forcePreview || this.settings.previewBeforeWrite;
+		const open = days.filter(d => this.previewing.has(d));
+		if (open.length) {
+			const dates = open.join(', ');
+			new Notice(t(`The preview of ${dates} is already open.`, `${dates} 的预览已打开。`, `${dates} のプレビューはすでに開いています。`));
 			days = days.filter(d => !this.previewing.has(d));
-			if (!days.length) return;
-			for (const d of days) this.previewing.add(d);
+			if (!days.length) return open;
 		}
-		const release = () => { for (const d of days) this.previewing.delete(d); };
+		if (preview) for (const d of days) this.previewing.add(d);
+		const release = () => { if (preview) for (const d of days) this.previewing.delete(d); };
 		const notice = new Notice(days.length === 1
 			? t(`Reading ${days[0]}…`, `正在读取 ${days[0]} 的记录…`, `${days[0]} の記録を読み込み中…`)
 			: t(`Reading ${days.length} days…`, `正在读取 ${days.length} 天的记录…`, `${days.length} 日分の記録を読み込み中…`), 0);
@@ -140,60 +146,64 @@ export default class SaidTodayPlugin extends Plugin {
 			release();
 			const reason = error instanceof Error ? error.message : String(error);
 			new Notice(t(`The logs could not be read: ${reason}`, `无法读取日志：${reason}`, `ログを読み込めませんでした：${reason}`));
-			return;
+			return open;
 		}
 		notice.hide();
 		let edited: string[];
+		let seen: Record<string, string | null>;
 		try {
 			await this.saveStore();
-			edited = await this.editedDays(drafts.map(d => d.day));
-			if (this.settings.previewBeforeWrite) {
-				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d), onClose: release }).open();
-				return;
+			seen = await this.sectionsNow(drafts.map(d => d.day));
+			edited = await this.editedDays(drafts.map(d => d.day), seen);
+			if (preview) {
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => this.writeDrafts(d, seen), onClose: release }).open();
+				return open;
 			}
 		} catch (error) {
 			// A preview that never opened would keep these days marked as open until Obsidian restarts.
 			release();
 			throw error;
 		}
-		// Without a preview there is no one to ask, so a section you changed by hand is left alone.
-		if (edited.length) {
-			const dates = edited.join(', ');
-			new Notice(t(
-				`Not written: ${dates}. You changed its Said today section since it was written; turn on Preview before writing to replace it.`,
-				`已跳过 ${dates}。你改过日记里的 Said today 一节。如需替换，请开启“写入前预览”。`,
-				`${dates} の「Said today」セクションには手動の変更があるため、書き込みをスキップしました。置き換えるには「書き込み前にプレビュー」を有効にしてください。`,
-			));
-		}
+		// Without a preview there is no one to ask, so a section that may hold your edits is left alone.
+		if (edited.length) this.noticeSkipped(edited);
 		const kept = drafts.filter(d => !edited.includes(d.day));
 		if (kept.length) await this.writeDrafts(kept);
+		return open;
 	}
 
-	/** Days whose section in the note differs from what was last written there: edited by hand since. */
-	async editedDays(days: string[]): Promise<string[]> {
+	/** The section now in each day's note, as a fingerprint; null where the note or the section does not exist. */
+	async sectionsNow(days: string[]): Promise<Record<string, string | null>> {
 		const cfg = dailyNoteConfig(this.app);
-		const edited: string[] = [];
+		const now: Record<string, string | null> = {};
 		for (const day of days) {
-			const known = this.progress.written[day];
-			if (!known) continue;
 			const file = this.app.vault.getFileByPath(dailyNotePath(cfg, day));
-			if (!file) continue;
-			const block = extractBlock(await this.app.vault.cachedRead(file));
-			if (block !== null && fingerprint(block) !== known) edited.push(day);
+			const block = file ? extractBlock(await this.app.vault.cachedRead(file)) : null;
+			now[day] = block === null ? null : fingerprint(block);
 		}
-		return edited;
+		return now;
+	}
+
+	/**
+	 * Days whose section may hold your own edits: it differs from what was last written there, or it has no record
+	 * (written by 0.3.0 or earlier, or so long ago that the record was dropped), so the plugin cannot tell.
+	 */
+	async editedDays(days: string[], now?: Record<string, string | null>): Promise<string[]> {
+		const sections = now ?? await this.sectionsNow(days);
+		return days.filter(day => sections[day] != null && sections[day] !== this.progress.written[day]);
 	}
 
 	/** Made-up logs bundled with the plugin, shown in the usual preview with no way to write. Needs no folder access. */
 	async showSample(): Promise<void> {
 		const drafts = await sampleDrafts(this.settings);
-		new PreviewModal(this, drafts, this.previewOptions()).open();
+		// The sample is not anyone's note: nothing in the vault is looked up for it.
+		new PreviewModal(this, drafts, { ...this.previewOptions(), sourcePath: undefined }).open();
 	}
 
 	/** The preview shows the section as the note will render it (without its heading), with the note's quotation marks. */
 	previewOptions(): PreviewOptions {
-		const options = this.renderOptions('');
-		return { redactionOn: this.settings.redact, includeContext: this.settings.includeContext, quotes: options.quotes, render: draft => renderBlock(draft, options) };
+		// Exactly what writing renders, heading included, resolved against the day's note.
+		const options = this.renderOptions(this.settings.heading.trim() ? '' : '## Said today');
+		return { redactionOn: this.settings.redact, includeContext: this.settings.includeContext, quotes: options.quotes, named: options.overview, render: draft => renderBlock(draft, options), sourcePath: day => dailyNotePath(dailyNoteConfig(this.app), day) };
 	}
 
 	/** Layout choices from the settings; the quotation marks follow the interface language when set to auto. */
@@ -202,21 +212,49 @@ export default class SaidTodayPlugin extends Plugin {
 		return { ownHeading, includeContext: s.includeContext, maxPerDay: s.maxPerDay, layout: s.layout, folded: s.foldConversations, overview: s.dayIndex, countLine: s.overviewLine, quotes: resolveQuotes(s.quotes, getLanguage()) };
 	}
 
-	async writeDrafts(drafts: DayDraft[]): Promise<void> {
+	/**
+	 * Writes each day's section. Right before replacing it, the section in the note is checked again: it must be what
+	 * the plugin last wrote, or what was there when the preview opened (`seen`, whose warning you accepted). A section
+	 * changed in between is left alone and reported, so edits made while a preview is open are never lost.
+	 */
+	async writeDrafts(drafts: DayDraft[], seen: Record<string, string | null> = {}): Promise<void> {
 		const cfg = dailyNoteConfig(this.app);
 		const heading = this.settings.heading.trim();
 		const written: string[] = [];
+		const skipped: string[] = [];
 		for (const draft of drafts) {
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
 			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
-			await this.app.vault.process(file, text => applyBlock(text, block, heading));
+			let changed = false;
+			await this.app.vault.process(file, text => {
+				const current = extractBlock(text);
+				const now = current === null ? null : fingerprint(current);
+				if (now !== null && now !== this.progress.written[draft.day] && now !== seen[draft.day]) {
+					changed = true;
+					return text;
+				}
+				return applyBlock(text, block, heading);
+			});
+			if (changed) { skipped.push(draft.day); continue; }
 			this.progress.written[draft.day] = fingerprint(block);
 			written.push(file.path);
 			if (draft.day > this.progress.lastWrittenDay) this.progress.lastWrittenDay = draft.day;
 		}
 		await this.saveStore();
+		if (skipped.length) this.noticeSkipped(skipped);
+		if (!written.length) return;
 		new Notice(written.length === 1
 			? t(`Written to ${written[0]}`, `已写入 ${written[0]}`, `${written[0]} に書き込みました`)
 			: t(`Written to ${written.length} notes`, `已写入 ${written.length} 篇日记`, `${written.length} 件のノートに書き込みました`));
+	}
+
+	/** Days left alone because their section may hold your own edits. */
+	noticeSkipped(days: string[]): void {
+		const dates = days.join(', ');
+		new Notice(t(
+			`Not written: ${dates}. Its Said today section may hold your own edits (changed since it was written, or written by an older version); turn on Preview before writing to replace it.`,
+			`已跳过 ${dates}：这一天日记里的 Said today 一节可能有你自己的修改（写入后改过，或由旧版本写入）。如需替换，请开启“写入前预览”。`,
+			`${dates} は書き込みませんでした。「Said today」セクションに手動の変更がある可能性があります（書き込み後の変更、または旧バージョンでの書き込み）。置き換えるには「書き込み前にプレビュー」を有効にしてください。`,
+		), 10000);
 	}
 }

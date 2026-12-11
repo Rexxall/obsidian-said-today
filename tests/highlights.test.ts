@@ -45,3 +45,12 @@ test('"do not" and "remember to" count; the same follow-up in several sessions i
 	assert.equal(picked.filter(p => p.text === 'and the lint warning?').length, 1);
 	assert.equal(picked.length, 2);
 });
+
+// Codex review of 0.4.0: the follow-up check dropped the decimal point, so "1.5 px" and "15 px" counted as one message.
+test('messages that differ only in a decimal point are both kept', () => {
+	const picked = pickHighlights([
+		{ source: 'claude', at: 1, day: '2026-03-10', time: '10:00', sessionId: 'a', sessionTitle: 'A', text: 'Set the margin to 1.5 px', context: '', hasImage: false },
+		{ source: 'codex', at: 2, day: '2026-03-10', time: '10:01', sessionId: 'b', sessionTitle: 'B', text: 'Set the margin to 15 px', context: '', hasImage: false },
+	], 10, []);
+	assert.equal(picked.length, 2, JSON.stringify(picked.map(p => p.text)));
+});

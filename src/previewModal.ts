@@ -1,6 +1,7 @@
 import { Component, MarkdownRenderer, Modal, Notice, Setting, setIcon } from 'obsidian';
 import { t } from './i18n';
-import { conversationKey, plainTitle, reportReason, showContext, unread } from './render';
+import { BUILTIN_RULES } from './redact';
+import { conversationKey, plainTitle, reportReason, showContext, unread, withoutRemoteImages } from './render';
 import { DayDraft, Entry, SourceReport, SOURCE_LABEL } from './types';
 
 // The same reports appear in the note. Translate their descriptions only for the preview UI.
@@ -26,6 +27,10 @@ export interface PreviewOptions {
 	quotes?: [string, string];
 	/** The Markdown the day would get, without its heading; shown rendered in the Note view. */
 	render?: (draft: DayDraft) => string;
+	/** Where the day's note is, so links and images in the Note view resolve as they will in the note. */
+	sourcePath?: (day: string) => string;
+	/** The index is on: conversations are named as the index names them. */
+	named?: boolean;
 	/** Which view opens first; the Note view needs `render`. */
 	view?: PreviewView;
 	/** Days whose section you changed by hand since it was written; writing replaces those changes. */
@@ -83,9 +88,9 @@ export class PreviewModal extends Modal {
 		if (onWrite && edited.length) {
 			const dates = edited.join(', ');
 			contentEl.createDiv({ cls: 'said-today-warning', text: t(
-				`You changed the Said today section of ${dates} after it was written. Writing replaces it, your changes included.`,
-				`你改过 ${dates} 日记里的 Said today 一节。写入会覆盖你的修改。`,
-				`${dates} の「Said today」セクションには手動の変更があります。書き込むと、その変更も上書きされます。`,
+				`The Said today section of ${dates} may hold your own edits: it changed after it was written, or an older version wrote it. Writing replaces it, edits included.`,
+				`${dates} 日记里的 Said today 一节可能有你自己的修改：写入后改过，或由旧版本写入。写入会覆盖它，包括你的修改。`,
+				`${dates} の「Said today」セクションに手動の変更がある可能性があります（書き込み後の変更、または旧バージョンでの書き込み）。書き込むと、変更も含めて置き換わります。`,
 			) });
 		}
 		const body = contentEl.createDiv({ cls: 'said-today-preview-body' });
@@ -159,6 +164,8 @@ export class PreviewModal extends Modal {
 		}
 		const list = section.createDiv({ cls: 'said-today-list' });
 		const titles = new Map<string, string>();
+		// With the index on, a conversation is called what the Note view and the index call it.
+		if (this.opts.named) for (const c of draft.conversations ?? []) titles.set(conversationKey(c), plainTitle({ sessionTitle: c.sessionTitle, shown: c.firstShown }));
 		for (const e of draft.entries) if (!titles.has(conversationKey(e))) titles.set(conversationKey(e), plainTitle(e));
 		draft.entries.forEach((entry, index) => this.renderEntry(list, draft, entry, index, titles.get(conversationKey(entry)) ?? ''));
 	}
@@ -174,7 +181,9 @@ export class PreviewModal extends Modal {
 		}
 		const replaced = new Set<string>();
 		for (const e of draft.entries) for (const [start, end] of e.marks) replaced.add(e.shown.slice(start, end));
-		void MarkdownRenderer.render(this.app, render(draft), el, '', this.markdown).then(() => markReplaced(el, replaced));
+		// Redactions in the assistant's lines have no marks; their placeholders are highlighted where they appear.
+		for (const e of draft.entries) for (const p of PLACEHOLDERS) if (e.contextShown.includes(p)) replaced.add(p);
+		void MarkdownRenderer.render(this.app, withoutRemoteImages(render(draft)), el, this.opts.sourcePath?.(draft.day) ?? '', this.markdown).then(() => markReplaced(el, replaced));
 	}
 
 	private renderEntry(list: HTMLElement, draft: DayDraft, entry: Entry, index: number, title: string): void {
@@ -230,6 +239,9 @@ export function leaveOut(draft: DayDraft, index: number): void {
 }
 
 /** Wraps each replaced part (`[key removed]`, `[email]` …) of the rendered note in a highlight. */
+/** The fixed text each built-in rule puts in place of what it removes. */
+const PLACEHOLDERS = Array.from(new Set(BUILTIN_RULES.map(r => r.replacement.replace(/\$\d/g, '')).filter(Boolean)));
+
 function markReplaced(root: HTMLElement, replaced: Set<string>): void {
 	const needles = Array.from(replaced).filter(Boolean).sort((a, b) => b.length - a.length);
 	if (!needles.length) return;

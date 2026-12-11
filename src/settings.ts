@@ -236,7 +236,9 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 		const notYet = t('Not read until you turn it on.', '开启后才会读取。', '有効にすると読み込みます。');
 		const accountOptions: Record<string, string> = { '': chatgpt.accounts.length > 1 ? t('Choose an account…', '选择账号…', 'アカウントを選択…') : t('The only account in the folder', '文件夹中唯一的账号', 'フォルダ内の唯一のアカウント') };
 		for (const a of chatgpt.accounts) accountOptions[a] = a;
-		if (s.chatgpt.account && !accountOptions[s.chatgpt.account]) accountOptions[s.chatgpt.account] = t(`${s.chatgpt.account} (not in the folder now)`, `${s.chatgpt.account}（当前文件夹里没有这个账号）`, `${s.chatgpt.account}（現在フォルダ内にありません）`);
+		if (s.chatgpt.account && !allowed('chatgpt')) accountOptions[s.chatgpt.account] = s.chatgpt.account;
+		// Only said when the folder was actually looked into; a source that is off is not read at all.
+		if (s.chatgpt.account && !accountOptions[s.chatgpt.account] && allowed('chatgpt')) accountOptions[s.chatgpt.account] = t(`${s.chatgpt.account} (not in the folder now)`, `${s.chatgpt.account}（当前文件夹里没有这个账号）`, `${s.chatgpt.account}（現在フォルダ内にありません）`);
 		const invalid = parseCustomRules(s.customRedactions).invalid;
 		const daily = dailyNoteConfig(this.app);
 		const dailyDesc = daily.enabled

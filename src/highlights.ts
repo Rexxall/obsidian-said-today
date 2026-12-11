@@ -33,6 +33,8 @@ function weight(s: string): number {
 }
 
 const bare = (s: string) => s.toLowerCase().replace(/[\s.,!?;:~。，、！？；：…・「」"'“”（）()]+/g, '');
+/** What counts as the same message said twice: punctuation and spacing aside, but a point or colon between digits stays (1.5 px is not 15 px). */
+const sameWords = (s: string) => bare(s.replace(/(\d)([.,:])(?=\d)/g, '$1_$2_'));
 
 /**
  * How much a message is worth keeping as a highlight, or null when it is not one at all:
@@ -78,7 +80,7 @@ export function pickHighlights<T extends Pick<Utterance, 'source' | 'sessionId' 
 	for (const c of ranked) {
 		if (chosen.length >= max) break;
 		// The same words said again (a stock follow-up in several sessions) count once.
-		const words = bare(c.u.text);
+		const words = sameWords(c.u.text);
 		if (said.has(words)) continue;
 		const key = `${c.u.source}\n${c.u.sessionId}`;
 		const n = perConversation.get(key) ?? 0;
