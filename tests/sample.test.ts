@@ -184,3 +184,19 @@ test('a source that cannot be read does not replace an existing section, and wri
 		PreviewModal.prototype.open = openBefore;
 	}
 });
+
+test('with one of two sources unreadable, a section already there is kept even though the other source found messages', async () => {
+	const app = { workspace: { onLayoutReady: () => undefined } };
+	const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = { settings: { consentVersion: 1, previewBeforeWrite: false,
+		claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') },
+		codex: { enabled: true, path: path.join(process.env.FIXTURES as string, 'no-such-folder') } } };
+	await plugin.loadStore();
+	plugin.saveStore = () => Promise.resolve();
+	let writes = 0;
+	plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+	plugin.sectionsNow = (days: string[]) => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+	plugin.editedDays = () => Promise.resolve([]);
+	await plugin.writeDays([SAMPLE_DAY]);
+	assert.equal(writes, 0);
+});

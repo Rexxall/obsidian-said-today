@@ -78,7 +78,7 @@ export function cleanUserText(raw: string, extraSkipPrefixes: string[] = []): Cl
 }
 
 /** The tail of what the assistant said last, flattened to one line. */
-export function assistantContext(text: string, max = 2000): string {
+export function assistantContext(text: string, max = 20000): string {
 	let t = (text || '').replace(/```[\s\S]*?```/g, ' ');
 	// Markdown marks go; an underscore inside a word stays, so keys such as ghp_… and github_pat_… reach redaction whole.
 	t = t.replace(/[#*`>|]+/g, ' ').replace(/(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1 ').replace(/\s+/g, ' ').trim();
@@ -88,10 +88,17 @@ export function assistantContext(text: string, max = 2000): string {
 	return t;
 }
 
-/** The assistant's line as shown: its last `max` characters, cut between words, after it has been redacted. */
-export function shortContext(text: string, max = 120): string {
-	if (text.length <= max) return text;
-	return `…${text.slice(-max).replace(/^\S*\s+/, '')}`;
+/**
+ * The assistant's line as shown, after it has been redacted: its last `max` characters, cut between words and never
+ * inside a placeholder, with how many redactions are in what is kept.
+ */
+export function shortContext(text: string, marks: Array<[number, number]> = [], max = 120): { text: string; count: number } {
+	if (text.length <= max) return { text, count: marks.length };
+	let cut = text.length - max;
+	const space = text.slice(cut).search(/\s/);
+	if (space !== -1 && space < max / 2) cut += space + 1;
+	for (const [start, end] of marks) if (start < cut && cut < end) cut = end;
+	return { text: `…${text.slice(cut).trimStart()}`, count: marks.filter(([start]) => start >= cut).length };
 }
 
 /** Collapses an utterance to one line for a list item. */

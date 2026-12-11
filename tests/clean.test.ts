@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { IMAGE_NOTE, PASTED_NOTE, assistantContext, cleanUserText, limitLength, oneLine } from '../src/clean';
+import { IMAGE_NOTE, PASTED_NOTE, assistantContext, cleanUserText, limitLength, oneLine, shortContext } from '../src/clean';
 
 test('keeps the typed part and drops injected reminders', () => {
 	const r = cleanUserText('<system-reminder>injected</system-reminder>\nFix the tests please');
@@ -58,4 +58,14 @@ test("the assistant's line keeps underscores and is never cut inside a word", ()
 	const long = `${'word '.repeat(40)}ghp_abcdefghijklmnopqrstuvwxyz0123 end`;
 	const t = assistantContext(long, 30);
 	assert.ok(!/^…[^\s]*bcdef/.test(t), t);
+});
+
+test('the shortened assistant line never cuts a placeholder and counts only what it keeps', () => {
+	const text = `联系[email]${'中'.repeat(118)}`;
+	const at = text.indexOf('[email]');
+	const r = shortContext(text, [[at, at + 7]], 120);
+	assert.ok(!/^…l\]/.test(r.text) && !r.text.includes('mail]'), r.text);
+	assert.equal(r.count, 0);
+	const pem = `-----BEGIN RSA PRIVATE KEY-----\n${'A'.repeat(64).concat('\n').repeat(50)}-----END RSA PRIVATE KEY-----`;
+	assert.ok(assistantContext(pem).includes('-----BEGIN RSA PRIVATE KEY-----'), 'a long private key keeps its header for redaction');
 });

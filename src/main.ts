@@ -50,6 +50,10 @@ export default class SaidTodayPlugin extends Plugin {
 	/** Shown until a source is on. */
 	private firstRunIcon: HTMLElement | null = null;
 
+	previewOpen(day: string): boolean {
+		return this.previewing.has(day);
+	}
+
 	writtenInPreview(day: string, since: number): boolean {
 		return (this.previewWrites.get(day) ?? -1) >= since;
 	}
@@ -173,7 +177,7 @@ export default class SaidTodayPlugin extends Plugin {
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
 			if (preview) {
-				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: d => { for (const x of d) { this.previewWrites.set(x.day, Date.now()); if (this.progress.retry?.day === x.day) this.progress.retry = undefined; } return this.writeDrafts(d, seen); }, onClose: release }).open();
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: async d => { await this.writeDrafts(d, seen); for (const x of d) { this.previewWrites.set(x.day, Date.now()); if (this.progress.retry?.day === x.day) this.progress.retry = undefined; } await this.saveStore(); }, onClose: release }).open();
 				return open;
 			}
 		} catch (error) {
@@ -183,10 +187,10 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		// Without a preview there is no one to ask, so a section that may hold your edits is left alone.
 		if (edited.length) this.noticeSkipped(edited);
-		// Nothing listed because a source could not be read: an existing section is kept rather than replaced by that.
-		const unreadable = drafts.filter(d => !d.entries.length && d.reports.some(unread) && seen[d.day] !== null && seen[d.day] !== NO_NOTE && seen[d.day] !== EMPTY_SECTION).map(d => d.day);
+		// A source that could not be read would drop its messages from a section already there: keep that section.
+		const unreadable = drafts.filter(d => d.reports.some(unread) && seen[d.day] !== null && seen[d.day] !== NO_NOTE && seen[d.day] !== EMPTY_SECTION).map(d => d.day);
 		if (unreadable.length) new Notice(t(
-			`Not written: ${unreadable.join(', ')}. A source could not be read, so the section already there was kept.`,
+			`Not written: ${unreadable.join(', ')}. A source could not be read, so the section already there was kept rather than written without it.`,
 			`已跳过 ${unreadable.join('、')}：有来源读不到，保留了日记里原有的这一节。`,
 			`${unreadable.join('、')} は書き込みませんでした。読み込めない対象があるため、既存のセクションをそのままにしました。`,
 		), 10000);
@@ -215,7 +219,14 @@ export default class SaidTodayPlugin extends Plugin {
 	 */
 	async editedDays(days: string[], now?: Record<string, string | null>): Promise<string[]> {
 		const sections = now ?? await this.sectionsNow(days);
-		return days.filter(day => sections[day] != null && sections[day] !== NO_NOTE && sections[day] !== EMPTY_SECTION && sections[day] !== this.progress.written[day]);
+		return days.filter(day => {
+			const now = sections[day];
+			const known = this.progress.written[day];
+			if (now === NO_NOTE) return false;
+			// Written by the plugin, then removed or emptied by you: writing would put it back.
+			if (now === null || now === EMPTY_SECTION) return !!known && known !== EMPTY_SECTION;
+			return now !== known;
+		});
 	}
 
 	/** Made-up logs bundled with the plugin, shown in the usual preview with no way to write. Needs no folder access. */
@@ -252,18 +263,19 @@ export default class SaidTodayPlugin extends Plugin {
 			const known = this.progress.written[draft.day];
 			const shown = draft.day in seen ? seen[draft.day] : undefined;
 			const exists = !!this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day));
+			// What the section may be now without holding anything of yours: what the preview showed (no note there meant
+			// you chose to write it anew), or without a preview, what the plugin last wrote.
+			const expected = shown === undefined ? known ?? null : shown === NO_NOTE ? null : shown;
 			// The note was there when the preview opened, or holds a section the plugin wrote: gone now means you removed it.
-			if (!exists && ((shown !== undefined && shown !== NO_NOTE) || (shown === undefined && known))) { skipped.push(draft.day); continue; }
+			if (!exists && (shown === undefined ? !!known : shown !== NO_NOTE)) { skipped.push(draft.day); continue; }
 			const file = await ensureDailyNote(this.app, cfg, draft.day);
 			const block = renderBlock(draft, this.renderOptions(heading ? '' : '## Said today'));
 			let changed = false;
 			await this.app.vault.process(file, text => {
 				const current = extractBlock(text);
 				const now = current === null ? null : isEmptyBlock(current) ? EMPTY_SECTION : fingerprint(current);
-				// What the section may be right now without holding anything of yours.
-				const expected = shown !== undefined && shown !== NO_NOTE ? shown : known ?? null;
-				const removed = now === null && expected !== null && expected !== EMPTY_SECTION;
-				const fine = now === null || now === known || now === shown || (now === EMPTY_SECTION && (expected === null || expected === EMPTY_SECTION));
+				const removed = (now === null || now === EMPTY_SECTION) && expected !== null && expected !== EMPTY_SECTION && expected !== now;
+				const fine = now === null || now === expected || (now === EMPTY_SECTION && expected === null) || (shown === undefined && now === known);
 				if (removed || !fine) {
 					changed = true;
 					return text;
@@ -286,6 +298,14 @@ export default class SaidTodayPlugin extends Plugin {
 	/** Days left alone because their section may hold your own edits. */
 	noticeSkipped(days: string[]): void {
 		const dates = days.join(', ');
+		if (this.settings.previewBeforeWrite) {
+			new Notice(t(
+				`Not written: ${dates}. Its Said today section changed or was removed while the preview was open; run it again to see it first.`,
+				`已跳过 ${dates}：预览打开期间，这一天日记里的 Said today 一节被改过或删掉了。再运行一次，可以先看到它。`,
+				`${dates} は書き込みませんでした。プレビュー中に「Said today」セクションが変更または削除されました。もう一度実行すると、先に確認できます。`,
+			), 10000);
+			return;
+		}
 		new Notice(t(
 			`Not written: ${dates}. Its Said today section may hold your own edits (changed since it was written, or written by an older version); turn on Preview before writing to replace it.`,
 			`已跳过 ${dates}：这一天日记里的 Said today 一节可能有你自己的修改（写入后改过，或由旧版本写入）。如需替换，请开启“写入前预览”。`,

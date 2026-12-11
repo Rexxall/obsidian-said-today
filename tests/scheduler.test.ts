@@ -90,3 +90,19 @@ test('a retry left over when Obsidian was closed is collected on the next start'
 	assert.deepEqual(h.runs[0], ['2026-03-10']);
 	assert.equal(h.progress.retry, undefined);
 });
+
+// Review round 4 (Gemini).
+test('a preview written after the run time, before that minute was checked, stands; a retry waits quietly and does not hold up the next day', async () => {
+	const h = host() as ReturnType<typeof host> & { writtenInPreview: (day: string, since: number) => boolean; previewOpen: (day: string) => boolean };
+	const written = new Map<string, number>([['2026-03-10', T('2026-03-10T23:30:10')]]);
+	h.writtenInPreview = (day, since) => (written.get(day) ?? -1) >= since;
+	let open = false;
+	h.previewOpen = () => open;
+	const s = new Scheduler(h);
+	await s.check(T('2026-03-10T23:30:45'));
+	assert.deepEqual(h.runs, [], 'nothing collected over the write made at 23:30:10');
+	h.progress.retry = { day: '2026-03-09', since: 0 };
+	open = true;
+	await s.check(T('2026-03-11T23:31:00'));
+	assert.deepEqual(h.runs, [['2026-03-11']], 'the waiting retry did not run and did not stop the next day');
+});

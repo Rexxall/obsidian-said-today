@@ -72,3 +72,10 @@ test('a leading-dot decimal and a whole number are different messages', () => {
 	const u = (at: number, text: string, sessionId: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: sessionId, text, context: '', hasImage: false });
 	assert.equal(pickHighlights([u(1, 'Set opacity to .5', 'a'), u(2, 'Set opacity to 5', 'b')], 10, []).length, 2);
 });
+
+test('full-width and spaced numbers stay apart; a sentence-ending point does not make a new message', () => {
+	const u = (at: number, text: string, sessionId: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: sessionId, text, context: '', hasImage: false });
+	assert.equal(pickHighlights([u(1, '把比例改成 1：5', 'a'), u(2, '把比例改成 15', 'b')], 10, []).length, 2);
+	assert.equal(pickHighlights([u(1, 'Use port 80 80 to test', 'a'), u(2, 'Use port 8080 to test', 'b')], 10, []).length, 2);
+	assert.equal(pickHighlights([u(1, 'Remember to check step 1', 'a'), u(2, 'Remember to check step 1.', 'b')], 10, []).length, 1);
+});

@@ -97,3 +97,10 @@ test('a link whose path has brackets keeps its own closing bracket; one-letter p
 	assert.equal(run('[手册](https://example.org/a(b)/?password=abcd)').text, '[手册](https://example.org/a(b)/?password=[removed])');
 	assert.equal(run('see ?password=a here').text, 'see ?password=a here');
 });
+
+test('links keep their own closing bracket, nested or not; a custom rule never lets less through than the built-in ones', () => {
+	assert.equal(run('[手册](https://example.org/a(b(c))/?password=abcd)').text, '[手册](https://example.org/a(b(c))/?password=[removed])');
+	assert.equal(run('[db](postgres://user:secret@host/db)').text, '[db]([connection string removed])');
+	const custom = parseCustomRules(['(\\]Blue)4299 => $1[x]']).rules;
+	assert.equal(redact('?token=]Blue4299', [...BUILTIN_RULES, ...custom]).text, '?token=[removed]');
+});

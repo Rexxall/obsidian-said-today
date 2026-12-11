@@ -13,6 +13,8 @@ export interface ScheduleHost {
 	writeDays(days: string[]): Promise<string[]>;
 	/** Whether a preview of this day was written since `since` (when the run found it open): then that write stands. */
 	writtenInPreview?(day: string, since: number): boolean;
+	/** Whether a preview of this day is open right now. */
+	previewOpen?(day: string): boolean;
 }
 
 export function canRun(h: ScheduleHost): boolean {
@@ -47,10 +49,7 @@ export class Scheduler {
 	/** Every minute: once the run time has passed, collect today once. */
 	async check(nowMs = Date.now()): Promise<void> {
 		if (!canRun(this.host)) return;
-		if (this.host.progress.retry) {
-			await this.retry();
-			return;
-		}
+		if (this.host.progress.retry) await this.retry();
 		const due = clockMinutes(this.host.settings.runTime);
 		const now = clockMinutes(clockTime(nowMs, this.host.zone()));
 		if (due === null || now === null || now < due) return;
@@ -58,6 +57,9 @@ export class Scheduler {
 		if (this.host.progress.lastScheduledDay >= today) return;
 		this.host.progress.lastScheduledDay = today;
 		await this.host.saveStore();
+		// Written from a preview since the run time (before this minute's check came round): that write stands.
+		const dueAt = nowMs - (now - due + 1) * 60_000;
+		if (this.host.writtenInPreview?.(today, dueAt)) return;
 		// A preview of today already open (opened by hand before the run time) would miss what you said since.
 		if ((await this.host.writeDays([today])).includes(today)) {
 			this.host.progress.retry = { day: today, since: nowMs };
@@ -72,6 +74,8 @@ export class Scheduler {
 	private async retry(): Promise<void> {
 		const pending = this.host.progress.retry;
 		if (!pending) return;
+		// Its preview is still open: wait quietly, without a notice every minute.
+		if (this.host.previewOpen?.(pending.day)) return;
 		if (!this.host.writtenInPreview?.(pending.day, pending.since) && (await this.host.writeDays([pending.day])).includes(pending.day)) return;
 		this.host.progress.retry = undefined;
 		await this.host.saveStore();

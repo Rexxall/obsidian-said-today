@@ -48,7 +48,8 @@ export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number, 
 	const shown = kept < full.text.length ? `${full.text.slice(0, kept)}…` : full.text;
 	const marks = full.marks.filter(([start]) => start < kept).map(([start, end]): [number, number] => [start, Math.min(end, kept)]);
 	const context = redact(u.context, rules);
-	return { ...u, shown, marks, contextShown: shortContext(context.text), redactions: full.count + context.count, nextDay: diaryDay(u.at, zone, 0) !== u.day };
+	const short = shortContext(context.text, context.marks);
+	return { ...u, shown, marks, contextShown: short.text, redactions: full.count + short.count, nextDay: diaryDay(u.at, zone, 0) !== u.day };
 }
 
 function excluded(u: Utterance, prefixes: string[]): boolean {

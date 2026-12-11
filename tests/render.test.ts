@@ -416,3 +416,19 @@ test('emptying a section in an open preview, or deleting a note that had no sect
 	assert.equal(notes.has('2026-03-11.md'), false, 'the deleted note is not made again');
 	assert.ok(notes.get('2026-03-12.md')?.includes('Something new'), 'the template section is filled');
 });
+
+test('backslashes before a tag cannot unescape it, and the preview leaves inline code alone', () => {
+	assert.equal(escapeBody('\\<img src="https://example.org/p.png">'), '\\\\\\<img src="https://example.org/p.png">');
+	assert.equal(withoutRemoteImages('use `![alt](x.png)` then ![y](https://e.org/y.png)'), 'use `![alt](x.png)` then &#33;[y](https://e.org/y.png)');
+});
+
+test('a section the plugin wrote that was removed or emptied since is reported before it would be written again', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	let note = '# Day\n\nno section now\n';
+	const app = { vault: { getFileByPath: () => ({}), cachedRead: () => Promise.resolve(note) }, workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null } };
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	plugin.progress.written['2026-03-10'] = 'abc';
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
+	note = '# Day\n\n<!-- said-today:start -->\n<!-- said-today:end -->\n';
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
+});
