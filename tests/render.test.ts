@@ -417,9 +417,9 @@ test('emptying a section in an open preview, or deleting a note that had no sect
 	assert.ok(notes.get('2026-03-12.md')?.includes('Something new'), 'the template section is filled');
 });
 
-test('backslashes before a tag cannot unescape it, and the preview leaves inline code alone', () => {
+test('backslashes before a tag cannot unescape it, and no backtick lets an image through the preview', () => {
 	assert.equal(escapeBody('\\<img src="https://example.org/p.png">'), '\\\\\\<img src="https://example.org/p.png">');
-	assert.equal(withoutRemoteImages('use `![alt](x.png)` then ![y](https://e.org/y.png)'), 'use `![alt](x.png)` then &#33;[y](https://e.org/y.png)');
+	for (const md of ['use `![alt](x.png)` then ![y](https://e.org/y.png)', '``a ![img](https://example.org/p.png) `', '\\` ![img](https://example.org/p.png) `']) assert.ok(!withoutRemoteImages(md).includes('!['), md);
 });
 
 test('a section the plugin wrote that was removed or emptied since is reported before it would be written again', async () => {
@@ -430,5 +430,14 @@ test('a section the plugin wrote that was removed or emptied since is reported b
 	plugin.progress.written['2026-03-10'] = 'abc';
 	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
 	note = '# Day\n\n<!-- said-today:start -->\n<!-- said-today:end -->\n';
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
+});
+
+test('a note deleted after the plugin wrote to it is reported before a preview would make it again', async () => {
+	const { default: SaidTodayPlugin } = await import('../src/main');
+	const app = { vault: { getFileByPath: () => null, cachedRead: () => Promise.resolve('') }, workspace: { onLayoutReady: () => undefined }, internalPlugins: { getPluginById: () => null } };
+	const plugin = new SaidTodayPlugin(app as never, { id: 'said-today', version: '0.0.0' } as never);
+	assert.deepEqual(await plugin.editedDays(['2026-03-10']), [], 'never written: nothing to report');
+	plugin.progress.written['2026-03-10'] = 'abc';
 	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
 });

@@ -102,5 +102,15 @@ test('links keep their own closing bracket, nested or not; a custom rule never l
 	assert.equal(run('[手册](https://example.org/a(b(c))/?password=abcd)').text, '[手册](https://example.org/a(b(c))/?password=[removed])');
 	assert.equal(run('[db](postgres://user:secret@host/db)').text, '[db]([connection string removed])');
 	const custom = parseCustomRules(['(\\]Blue)4299 => $1[x]']).rules;
-	assert.equal(redact('?token=]Blue4299', [...BUILTIN_RULES, ...custom]).text, '?token=[removed]');
+	assert.equal(redact('?token=]Blue4299', [...BUILTIN_RULES, ...custom]).text, '?token=[x]', 'all of it hidden, with the placeholder you chose');
+});
+
+// Review round 5 (Gemini).
+test('custom rules whose first group is not at the start, or that remove nothing, replace the whole match as before', () => {
+	const rules = (line: string) => [...BUILTIN_RULES, ...parseCustomRules([line]).rules];
+	assert.equal(redact('use sk_live_1234567890abcdef (prod billing)', rules('sk_live_\\w+ \\(([^)]+)\\) => $1 [key]')).text, 'use prod billing [key]');
+	assert.equal(redact('ticket INTERNAL-998877 (project alpha)', rules('INTERNAL-\\d+ \\(([^)]+)\\) => $1 [redacted]')).text, 'ticket project alpha [redacted]');
+	assert.equal(redact('say foo now', rules('(foo) => $1[tag]')).text, 'say foo[tag] now');
+	assert.equal(run('see (postgres://u:p@host/db) ok').text, 'see ([connection string removed] ok', 'the placeholder still says what was there');
+	assert.equal(run('[chart [Q4]](https://example.org/?token=123456)').text, '[chart [Q4]](https://example.org/?token=[removed])');
 });

@@ -177,7 +177,17 @@ export default class SaidTodayPlugin extends Plugin {
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
 			if (preview) {
-				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: async d => { await this.writeDrafts(d, seen); for (const x of d) { this.previewWrites.set(x.day, Date.now()); if (this.progress.retry?.day === x.day) this.progress.retry = undefined; } await this.saveStore(); }, onClose: release }).open();
+				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: async d => {
+					const done = await this.writeDrafts(d, seen);
+					const today = this.today();
+					for (const day of done) {
+						this.previewWrites.set(day, Date.now());
+						if (this.progress.retry?.day === day) this.progress.retry = undefined;
+						// Today written by you after the run time: the run is done for today, across a restart too.
+						if (day === today && this.scheduler.pastRunTime() && this.progress.lastScheduledDay < today) this.progress.lastScheduledDay = today;
+					}
+					await this.saveStore();
+				}, onClose: release }).open();
 				return open;
 			}
 		} catch (error) {
@@ -222,7 +232,8 @@ export default class SaidTodayPlugin extends Plugin {
 		return days.filter(day => {
 			const now = sections[day];
 			const known = this.progress.written[day];
-			if (now === NO_NOTE) return false;
+			// The note itself was deleted after the plugin wrote to it: writing would make it again.
+			if (now === NO_NOTE) return !!known;
 			// Written by the plugin, then removed or emptied by you: writing would put it back.
 			if (now === null || now === EMPTY_SECTION) return !!known && known !== EMPTY_SECTION;
 			return now !== known;
@@ -254,10 +265,11 @@ export default class SaidTodayPlugin extends Plugin {
 	 * the plugin last wrote, or what was there when the preview opened (`seen`, whose warning you accepted). A section
 	 * changed in between is left alone and reported, so edits made while a preview is open are never lost.
 	 */
-	async writeDrafts(drafts: DayDraft[], seen: Record<string, string | null> = {}): Promise<void> {
+	async writeDrafts(drafts: DayDraft[], seen: Record<string, string | null> = {}): Promise<string[]> {
 		const cfg = dailyNoteConfig(this.app);
 		const heading = this.settings.heading.trim();
 		const written: string[] = [];
+		const days: string[] = [];
 		const skipped: string[] = [];
 		for (const draft of drafts) {
 			const known = this.progress.written[draft.day];
@@ -274,7 +286,7 @@ export default class SaidTodayPlugin extends Plugin {
 			await this.app.vault.process(file, text => {
 				const current = extractBlock(text);
 				const now = current === null ? null : isEmptyBlock(current) ? EMPTY_SECTION : fingerprint(current);
-				const removed = (now === null || now === EMPTY_SECTION) && expected !== null && expected !== EMPTY_SECTION && expected !== now;
+				const removed = (now === null || now === EMPTY_SECTION) && expected !== null && expected !== now;
 				const fine = now === null || now === expected || (now === EMPTY_SECTION && expected === null) || (shown === undefined && now === known);
 				if (removed || !fine) {
 					changed = true;
@@ -285,20 +297,22 @@ export default class SaidTodayPlugin extends Plugin {
 			if (changed) { skipped.push(draft.day); continue; }
 			this.progress.written[draft.day] = fingerprint(block);
 			written.push(file.path);
+			days.push(draft.day);
 			if (draft.day > this.progress.lastWrittenDay) this.progress.lastWrittenDay = draft.day;
 		}
 		await this.saveStore();
-		if (skipped.length) this.noticeSkipped(skipped);
-		if (!written.length) return;
+		if (skipped.length) this.noticeSkipped(skipped, Object.keys(seen).length > 0);
+		if (!written.length) return days;
 		new Notice(written.length === 1
 			? t(`Written to ${written[0]}`, `已写入 ${written[0]}`, `${written[0]} に書き込みました`)
 			: t(`Written to ${written.length} notes`, `已写入 ${written.length} 篇日记`, `${written.length} 件のノートに書き込みました`));
+		return days;
 	}
 
 	/** Days left alone because their section may hold your own edits. */
-	noticeSkipped(days: string[]): void {
+	noticeSkipped(days: string[], fromPreview = this.settings.previewBeforeWrite): void {
 		const dates = days.join(', ');
-		if (this.settings.previewBeforeWrite) {
+		if (fromPreview) {
 			new Notice(t(
 				`Not written: ${dates}. Its Said today section changed or was removed while the preview was open; run it again to see it first.`,
 				`已跳过 ${dates}：预览打开期间，这一天日记里的 Said today 一节被改过或删掉了。再运行一次，可以先看到它。`,

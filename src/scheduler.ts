@@ -58,13 +58,20 @@ export class Scheduler {
 		this.host.progress.lastScheduledDay = today;
 		await this.host.saveStore();
 		// Written from a preview since the run time (before this minute's check came round): that write stands.
-		const dueAt = nowMs - (now - due + 1) * 60_000;
+		const dueAt = nowMs - (now - due) * 60_000 - (nowMs % 60_000);
 		if (this.host.writtenInPreview?.(today, dueAt)) return;
 		// A preview of today already open (opened by hand before the run time) would miss what you said since.
 		if ((await this.host.writeDays([today])).includes(today)) {
 			this.host.progress.retry = { day: today, since: nowMs };
 			await this.host.saveStore();
 		}
+	}
+
+	/** Whether the run time has passed today. */
+	pastRunTime(nowMs = Date.now()): boolean {
+		const due = clockMinutes(this.host.settings.runTime);
+		const now = clockMinutes(clockTime(nowMs, this.host.zone()));
+		return due !== null && now !== null && now >= due;
 	}
 
 	/**

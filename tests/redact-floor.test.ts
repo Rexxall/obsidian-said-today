@@ -17,7 +17,7 @@ const SAMPLES = [
 	'card 4111 1111 1111 1111 exp 12/29', 'card 4111 1111 1111 1111 12/29', '5555-5555-5555-4444', 'amex 3782 822463 10005',
 	'call +81 90-1234-5678', 'call +1 (415) 555-0123', 'password: Kiwi123!', 'https://example.org/?password=tomato123(secretTail)', '[手册](https://example.org/?password=abcd)', '[手册](https://example.org/?password=[abcd])', 'x?password=Kiwi2026) y', '?password=Kiwi)blue99', '[help](local)\n?password=Kiwi2026))', '[手册](https://example.org/a(b)/?password=abcd)', 'https://example.org/cb?code=abcdef123&state=1', '[doc](https://example.org/x?token=sampletoken)',
 	'-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----',
-	'password: ?pass=1234', 'https://a.com/?token=12345?password=6789', '?password=ab](cd)ef', 'Use prod_AKIAIOSFODNN7EXAMPLE', 'AKIAIOSFODNN7EXAMPLE_backup', 'key_sk-proj-abcdefghijklmnop1234', 'AIzaSyA12345678901234567890123456789012_old', 'old_xoxb-123456789012', 'password: #key=123456', '密码：a&secret=123456', '[a](b)?c=(1&token=abcdef)', 'foo](bar?token=abcdef)', '[手册](https://example.org/a(b(c))/?password=abcd)', '[db](postgres://user:secret@host/db)',
+	'password: ?pass=1234', 'https://a.com/?token=12345?password=6789', '?password=ab](cd)ef', 'Use prod_AKIAIOSFODNN7EXAMPLE', 'AKIAIOSFODNN7EXAMPLE_backup', 'key_sk-proj-abcdefghijklmnop1234', 'AIzaSyA12345678901234567890123456789012_old', 'old_xoxb-123456789012', 'password: #key=123456', '密码：a&secret=123456', '[a](b)?c=(1&token=abcdef)', 'foo](bar?token=abcdef)', '[手册](https://example.org/a(b(c))/?password=abcd)', '[db](postgres://user:secret@host/db)', 'password_is_tomato2026', 'pw_hunter22', 'card_4111_1111_1111_1111', 'call +1_415_555_0123', 'https://example.org/?password=a)b[c](d)ef', 'postgres://u:p)a[b](c)@host/db', '[chart [Q4]](https://example.org/?token=123456)', 'see (postgres://u:p@host/db) ok',
 ];
 
 /** The positions of `text` that do not survive into `out`, by a longest common subsequence of the two. */
@@ -42,7 +42,7 @@ test('every sample redacts at least every character 0.3.0 and 0.4.0 redacted', (
 		const closesLink = (i: number) => {
 			if (text[i] !== ')') return false;
 			const start = text.lastIndexOf('\n', i) + 1;
-			for (const m of text.slice(start, i + 1).matchAll(/\[[^\]\n]*\]\(/g)) {
+			for (const m of text.slice(start, i + 1).matchAll(/(?<![A-Za-z0-9=/)])\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\(/g)) {
 				let depth = 1;
 				for (let k = start + (m.index ?? 0) + m[0].length; k <= i; k++) {
 					if (/\s/.test(text[k])) break;

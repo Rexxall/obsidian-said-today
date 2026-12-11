@@ -129,9 +129,11 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 				const at = m.index ?? 0;
 				if (!m[0] || (rule.accept && !rule.accept(m[0]))) continue;
 				if (at > last) next.push([from + last, from + at]);
-				const label = rule.replacement.startsWith('$1') && m[1] ? m[1] : '';
-				const mask = expand(rule.replacement, m).slice(label.length);
-				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask });
+				// "$1[removed]" keeps a label such as "password=" only when the first group really opens the match and
+				// something follows it; otherwise the whole match is replaced by the expansion, as before.
+				const full = expand(rule.replacement, m);
+				const label = rule.replacement.startsWith('$1') && m[1] && m[0].startsWith(m[1]) && m[1].length < m[0].length && full.startsWith(m[1]) ? m[1] : '';
+				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask: full.slice(label.length) });
 				last = at + m[0].length;
 			}
 			if (last < part.length) next.push([from + last, to]);
@@ -146,7 +148,8 @@ function closesLink(text: string, i: number): boolean {
 	if (text[i] !== ')') return false;
 	const line = text.slice(text.lastIndexOf('\n', i) + 1, i + 1);
 	const offset = i + 1 - line.length;
-	for (const m of line.matchAll(/\[[^\]\n]*\]\(/g)) {
+	// A link opens at the start of the line or after a space or punctuation, never inside a word or a value.
+	for (const m of line.matchAll(/(?<![A-Za-z0-9=/)])\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\(/g)) {
 		// Follow the link's own brackets: it closes where its depth comes back to zero.
 		let depth = 1;
 		for (let k = (m.index ?? 0) + m[0].length; k < line.length; k++) {
@@ -168,17 +171,22 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 	if (!rules.includes(BUILTIN_RULES[0])) return spans.sort((a, b) => a.start - b.start);
 	const removed = new Uint8Array(text.length);
 	for (const s of spans) removed.fill(1, s.secret, s.end);
-	for (const floor of [matchSpans(text, RULES_030), matchSpans(text, RULES_040)]) {
+	// The same text with underscores read as spaces (as 0.3.0 and 0.4.0 flattened the assistant's line, and as
+	// snake_case hides words from a rule) is checked too; it has the same length, so positions match.
+	const spaced = text.replace(/_/g, ' ');
+	const extra = [matchSpans(text, RULES_030), matchSpans(text, RULES_040)];
+	if (spaced !== text) extra.push(matchSpans(spaced, rules), matchSpans(spaced, RULES_030), matchSpans(spaced, RULES_040));
+	for (const floor of extra) {
 		for (const s of floor) for (let k = s.secret; k < s.end; k++) if (!closesLink(text, k)) removed[k] = 1;
 	}
-	// A label kept by today's rules ("password=") stays when what follows it is what that rule removed.
-	const own = new Map(spans.map(s => [`${s.secret}:${s.end}`, s.mask]));
 	const out: Span[] = [];
 	for (let k = 0; k < text.length; k++) {
 		if (!removed[k]) continue;
 		let e = k;
 		while (e < text.length && removed[e]) e++;
-		out.push({ start: k, secret: k, end: e, mask: own.get(`${k}:${e}`) ?? '[removed]' });
+		// The placeholder of today's rule that removed part of this stretch, so it still says what was there.
+		const own = spans.find(s => s.secret >= k && s.end <= e && s.secret < s.end);
+		out.push({ start: k, secret: k, end: e, mask: own?.mask ?? '[removed]' });
 		k = e;
 	}
 	return out;

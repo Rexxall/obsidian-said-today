@@ -78,7 +78,7 @@ export function cleanUserText(raw: string, extraSkipPrefixes: string[] = []): Cl
 }
 
 /** The tail of what the assistant said last, flattened to one line. */
-export function assistantContext(text: string, max = 20000): string {
+export function assistantContext(text: string, max = Infinity): string {
 	let t = (text || '').replace(/```[\s\S]*?```/g, ' ');
 	// Markdown marks go; an underscore inside a word stays, so keys such as ghp_… and github_pat_… reach redaction whole.
 	t = t.replace(/[#*`>|]+/g, ' ').replace(/(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1 ').replace(/\s+/g, ' ').trim();

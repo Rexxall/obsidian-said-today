@@ -79,3 +79,8 @@ test('full-width and spaced numbers stay apart; a sentence-ending point does not
 	assert.equal(pickHighlights([u(1, 'Use port 80 80 to test', 'a'), u(2, 'Use port 8080 to test', 'b')], 10, []).length, 2);
 	assert.equal(pickHighlights([u(1, 'Remember to check step 1', 'a'), u(2, 'Remember to check step 1.', 'b')], 10, []).length, 1);
 });
+
+test('a label before a number does not make two messages', () => {
+	const u = (at: number, text: string, sessionId: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: sessionId, text, context: '', hasImage: false });
+	assert.equal(pickHighlights([u(1, 'Remember to check port: 80', 'a'), u(2, 'Remember to check port:80', 'b')], 10, []).length, 1);
+});

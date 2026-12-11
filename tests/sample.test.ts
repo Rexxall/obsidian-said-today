@@ -67,7 +67,7 @@ test('the sample command opens a preview with no write button and touches neithe
 		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
 		await plugin.onload();
 		let writes = 0;
-		plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+		plugin.writeDrafts = (d: DayDraft[]) => { writes++; return Promise.resolve(d.map(x => x.day)); };
 		const command = plugin.commands.find(c => c.id === 'sample-preview') as unknown as { callback: () => void };
 		command.callback();
 		await new Promise(resolve => setTimeout(resolve, 20));
@@ -137,7 +137,7 @@ test('the first-run path always previews, and turning the preview off while the 
 		plugin.stored = { settings: { consentVersion: 1, previewBeforeWrite: false, claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
 		await plugin.loadStore();
 		let writes = 0;
-		plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+		plugin.writeDrafts = (d: DayDraft[]) => { writes++; return Promise.resolve(d.map(x => x.day)); };
 		plugin.sectionsNow = () => Promise.resolve({});
 		await plugin.writeDays([SAMPLE_DAY], true);
 		assert.equal(opened.length, 1, 'a preview opens although the setting is off');
@@ -171,7 +171,7 @@ test('a source that cannot be read does not replace an existing section, and wri
 		await plugin.loadStore();
 		plugin.saveStore = () => Promise.resolve();
 		let writes = 0;
-		plugin.writeDrafts = () => { writes++; return Promise.resolve(); };
+		plugin.writeDrafts = (d: DayDraft[]) => { writes++; return Promise.resolve(d.map(x => x.day)); };
 		plugin.sectionsNow = (days: string[]) => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
 		plugin.editedDays = () => Promise.resolve([]);
 		await plugin.writeDays([SAMPLE_DAY]);
@@ -199,4 +199,25 @@ test('with one of two sources unreadable, a section already there is kept even t
 	plugin.editedDays = () => Promise.resolve([]);
 	await plugin.writeDays([SAMPLE_DAY]);
 	assert.equal(writes, 0);
+});
+
+test('today written from a preview after the run time counts as the day\'s run, across a restart', async () => {
+	const app = { workspace: { onLayoutReady: () => undefined } };
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function (this: PreviewModal) { opened.push(this); };
+	try {
+		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		plugin.stored = { settings: { consentVersion: 1, runTime: '00:00', claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
+		await plugin.loadStore();
+		plugin.saveStore = () => Promise.resolve();
+		plugin.sectionsNow = () => Promise.resolve({});
+		plugin.writeDrafts = (d: DayDraft[]) => Promise.resolve(d.map(x => x.day));
+		const today = plugin.today();
+		await plugin.writeDays([today], true);
+		await (opened[0] as unknown as { opts: PreviewOptions }).opts.onWrite?.([{ day: today, entries: [], reports: [], omitted: 0, picked: false }]);
+		assert.equal(plugin.progress.lastScheduledDay, today);
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
 });
