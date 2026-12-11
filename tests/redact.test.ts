@@ -102,7 +102,7 @@ test('links keep their own closing bracket, nested or not; a custom rule never l
 	assert.equal(run('[手册](https://example.org/a(b(c))/?password=abcd)').text, '[手册](https://example.org/a(b(c))/?password=[removed])');
 	assert.equal(run('[db](postgres://user:secret@host/db)').text, '[db]([connection string removed])');
 	const custom = parseCustomRules(['(\\]Blue)4299 => $1[x]']).rules;
-	assert.equal(redact('?token=]Blue4299', [...BUILTIN_RULES, ...custom]).text, '?token=[x]', 'all of it hidden, with the placeholder you chose');
+	assert.equal(redact('?token=]Blue4299', [...BUILTIN_RULES, ...custom]).text, '?token=[removed]', 'all of it hidden');
 });
 
 // Review round 5 (Gemini).
@@ -118,4 +118,11 @@ test('custom rules whose first group is not at the start, or that remove nothing
 test('a custom placeholder that repeats its match goes through the built-in rules', () => {
 	const rules = [...BUILTIN_RULES, ...parseCustomRules(['sk_live_\\w+ \\(([^)]+)\\) => $1 [key]']).rules];
 	assert.ok(!redact('use sk_live_1234567890abcdef (password_is_hunter22)', rules).text.includes('hunter22'));
+});
+
+test('a custom rule that keeps a secret a built-in rule hides gives way to [removed]', () => {
+	const rules = [...BUILTIN_RULES, ...parseCustomRules(['ref: \\?token=(\\S+) => $1']).rules];
+	assert.ok(!redact('ref: ?token=]Blue4299', rules).text.includes('Blue4299'));
+	const named = [...BUILTIN_RULES, ...parseCustomRules(['Project Nimbus => [proj]']).rules];
+	assert.equal(redact('see Project Nimbus today', named).text, 'see [proj] today');
 });

@@ -185,16 +185,18 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 	const spans = matchSpans(text, rules);
 	if (!rules.includes(BUILTIN_RULES[0])) return spans.sort((a, b) => a.start - b.start);
 	const removed = new Uint8Array(text.length);
-	for (const s of spans) removed.fill(1, s.secret, s.end);
+	// `removed` is every character to hide; `guarded`, those a built-in or earlier rule hides (not a custom one).
+	const guarded = new Uint8Array(text.length);
+	for (const s of spans) { removed.fill(1, s.secret, s.end); if (!s.custom) guarded.fill(1, s.secret, s.end); }
 	for (const floor of [matchSpans(text, RULES_030), matchSpans(text, RULES_040)]) {
-		for (const s of floor) for (let k = s.secret; k < s.end; k++) if (!closesLink(text, k)) removed[k] = 1;
+		for (const s of floor) for (let k = s.secret; k < s.end; k++) if (!closesLink(text, k)) removed[k] = guarded[k] = 1;
 	}
 	// The text flattened as 0.3.0 and 0.4.0 flattened the assistant's line (Markdown marks and underscores, each run
 	// one space) is checked with the built-in and earlier rules too, so snake_case or doubled marks hide nothing.
 	const flat = flatten(text);
 	if (flat.text !== text) {
 		for (const floor of [matchSpans(flat.text, BUILTIN_RULES), matchSpans(flat.text, RULES_030), matchSpans(flat.text, RULES_040)]) {
-			for (const s of floor) for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o)) removed[o] = 1;
+			for (const s of floor) for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o)) removed[o] = guarded[o] = 1;
 		}
 	}
 	const out: Span[] = [];
@@ -204,8 +206,10 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 		while (e < text.length && removed[e]) e++;
 		// The placeholder of today's rule that removed part of this stretch, so it still says what was there.
 		const own = spans.find(s => s.secret >= k && s.end <= e && s.secret < s.end);
-		// A custom placeholder may repeat what it matched ("$1"): it goes through the built-in rules itself.
-		const mask = own ? (own.custom ? redact(own.mask, BUILTIN_RULES).text : own.mask) : '[removed]';
+		// A custom placeholder may repeat what it matched ("$1"). Over a secret a built-in or earlier rule hides, it
+		// gives way to [removed]; elsewhere it still goes through the built-in rules.
+		const covers = own?.custom && guarded.subarray(own.secret, own.end).includes(1);
+		const mask = !own || covers ? '[removed]' : own.custom ? redact(own.mask, BUILTIN_RULES).text : own.mask;
 		out.push({ start: k, secret: k, end: e, mask });
 		k = e;
 	}
