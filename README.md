@@ -5,25 +5,31 @@
   <img src="assets/readme/hero-light.png" width="100%" alt="Said Today: what you said to Claude Code, Codex and ChatGPT, in tonight's daily note. A cassette labelled SIDE A · SAID TODAY · 12/09, number 04; its window shows the index of the day, 2 conversations and 4 messages, then the first conversation.">
 </picture>
 
+<h3 align="center">Remember what you were thinking, not everything your AI said.</h3>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
   <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview that shows the day as the note will render it, with a key already removed; the Said today section with an index of the day's conversations and one fold per conversation; one conversation opened, each line with its time and the assistant's line beneath.">
 </picture>
 
-Each night Said Today copies what you typed to Claude Code and Codex on this computer, and to ChatGPT through the export files you download from it, into that day's daily note. It cannot read ChatGPT on the web. Nothing is read until you turn a source on: click the speech-bubble icon in the ribbon (it shows until a source is on), or open *Settings → Said Today*.
+Each night Said Today writes what you typed to Claude Code and Codex on this computer into that day's daily note. ChatGPT is read from the export files you download; it cannot read ChatGPT on the web. Keys, passwords, email addresses and card numbers are replaced before anything is written. Nothing is read until you turn a source on: click the speech-bubble icon in the ribbon (it shows until a source is on), or open *Settings → Said Today*.
 
 ## How it differs
 
 | | Said Today | Session archivers (Claude Sessions, Codex Session Archive, Claude Code Sync…) | Chat importers (Nexus AI Chat Importer…) |
 |---|---|---|---|
 | Unit | **One day**, inside the daily note you already keep | One note per session or conversation | One note per conversation |
-| What is kept | **Only what you typed**, verbatim, with the time and the reply it answered | Whole transcripts, tool calls included | Whole transcripts |
+| What is kept | **What you typed**, verbatim, each with its time and the last sentence of the reply it answered (this can be turned off). On a busy day fixed rules pick ten messages (you set the number); the index still lists every conversation | Whole transcripts, tool calls included | Whole transcripts |
 | Sources | **Claude Code, Codex and ChatGPT exports together** | One tool each | Web exports only |
 | Compressed Codex logs (`.jsonl.zst`, most of them on a Codex machine) | Read | Usually skipped | — |
 | Needs a key or an account | **No** | No | No |
 | Network | **None**; the bundle contains no network call and CI fails if one appears. The feedback links in settings open GitHub in your browser | Varies | Varies |
 
 It is the opposite of an archive: a small, readable record of what you asked for, redacted, that you can glance at a year later.
+
+## Install
+
+Until it is listed in the community directory: download `main.js`, `manifest.json` and `styles.css` from a release into `<vault>/.obsidian/plugins/said-today/`, reload Obsidian and enable **Said Today**. Obsidian 1.13 or later, desktop only.
 
 ## Files accessed outside your vault
 
@@ -37,16 +43,6 @@ The plugin is desktop-only and reads these folders with Node's file system, read
 | `<vault>/.obsidian/plugins/said-today/data.json` | Your settings, the last day that ran, and for each log file its size, modification time and the days it covers, so unchanged files are not parsed twice. **No message text is stored here.** | Read and write |
 
 Nothing is sent anywhere: there is no `fetch`, `requestUrl` or `XMLHttpRequest` in the code, and the CI job refuses a build that contains one.
-
-## Install
-
-Until it is listed in the community directory: download `main.js`, `manifest.json` and `styles.css` from a release into `<vault>/.obsidian/plugins/said-today/`, reload Obsidian and enable **Said Today**. Obsidian 1.13 or later, desktop only.
-
-## Use it from your AI agent
-
-[`skills/said-today/`](skills/said-today/) contains the commands and file formats your agent can use.
-Copy the folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
-Enable **Settings → General → Command line interface** in Obsidian Desktop.
 
 ## What it writes
 
@@ -131,3 +127,12 @@ Samples under `tests/fixtures` are invented and regenerated with `node tests/fix
 ## Licence
 
 MIT.
+
+<details>
+<summary><b>Use it from your AI agent</b></summary>
+
+[`skills/said-today/`](skills/said-today/) contains the commands and file formats your agent can use.
+Copy the folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
+Enable **Settings → General → Command line interface** in Obsidian Desktop.
+
+</details>
