@@ -5,8 +5,6 @@
   <img src="assets/readme/hero-light.png" width="100%" alt="Said Today: what you said to Claude Code, Codex and ChatGPT, in tonight's daily note. A cassette labelled SIDE A · SAID TODAY · 12/09, number 04; its window shows the index of the day, 2 conversations and 4 messages, then the first conversation.">
 </picture>
 
-<h3 align="center">Remember what you were thinking, not everything your AI said.</h3>
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
   <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview that shows the day as the note will render it, with a key already removed; the Said today section with an index of the day's conversations and one fold per conversation; one conversation opened, each line with its time and the assistant's line beneath.">
