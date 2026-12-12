@@ -10,20 +10,24 @@
   <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，按日记里的样子显示这一天，密钥已经去掉；日记里的 Said today 一节，先是当天对话的索引，再是每段对话一个折叠块；展开一段对话，每句前面是时间，AI 回的那句排在下面">
 </picture>
 
-Said Today 每晚把你今天对本机 Claude Code、Codex 打的字，以及你从 ChatGPT 下载的导出文件里你说的话，写进当天的日记。它读不了网页版 ChatGPT。打开某个来源之前什么都不读：点左侧功能区的对话气泡图标（开了来源之后就不再显示），或者打开*设置 → Said Today*。
+Said Today 每晚把你今天对本机 Claude Code、Codex 打的字写进当天的日记。ChatGPT 从你下载的导出文件里读，网页版读不了。密钥、密码、邮箱地址和银行卡号在写入之前就会被替换掉。打开某个来源之前什么都不读：点左侧功能区的对话气泡图标（开了来源之后就不再显示），或者打开*设置 → Said Today*。
 
 ## 和别家的区别
 
 | | Said Today | 会话存档类（Claude Sessions、Codex Session Archive、Claude Code Sync…） | 导入类（Nexus AI Chat Importer…） |
 |---|---|---|---|
 | 单位 | **按天**，写进你已有的日记 | 每个会话一篇 | 每段对话一篇 |
-| 收什么 | **只收你打的字**，逐字，带时间和它回答的那句 | 整段记录，含工具调用 | 整段记录 |
+| 收什么 | **你打的原话**，逐字，每条带时间和它回答的那条回复的最后一句（可以关）。忙的一天按固定规则挑出 10 条（条数可改）；索引照样列出当天每一段对话 | 整段记录，含工具调用 | 整段记录 |
 | 来源 | **Claude Code、Codex、ChatGPT 导出合在一起** | 各管一家 | 只有网页版导出 |
 | Codex 的压缩日志（`.jsonl.zst`，一台 Codex 机器上占大多数） | 读 | 多数跳过 | — |
 | 要不要密钥或账号 | **不要** | 不要 | 不要 |
 | 联网 | **不联**。打包产物里没有任何网络调用，CI 发现就报错。设置页的反馈链接会用浏览器打开 GitHub | 不一 | 不一 |
 
 它不是存档，是一份看得下去的“我今天要过什么”，打过码，一年后翻开还能看。
+
+## 安装
+
+上架前：从 release 下载 `main.js`、`manifest.json`、`styles.css` 放进 `<库>/.obsidian/plugins/said-today/`，重载 Obsidian，启用 **Said Today**。需要 Obsidian 1.13 以上，仅电脑端。
 
 ## 读取库外的哪些文件
 
@@ -37,16 +41,6 @@ Said Today 每晚把你今天对本机 Claude Code、Codex 打的字，以及你
 | `<库>/.obsidian/plugins/said-today/data.json` | 你的设置、上次跑到哪一天，以及每个日志文件的大小、修改时间和它包含哪些天，用来跳过没变的文件。**这里不存任何原话。** | 读写 |
 
 不往外发任何东西：代码里没有 `fetch`、`requestUrl`、`XMLHttpRequest`，CI 里一旦出现就构建失败。
-
-## 安装
-
-上架前：从 release 下载 `main.js`、`manifest.json`、`styles.css` 放进 `<库>/.obsidian/plugins/said-today/`，重载 Obsidian，启用 **Said Today**。需要 Obsidian 1.13 以上，仅电脑端。
-
-## 让你的 AI agent 调用
-
-[`skills/said-today/`](skills/said-today/) 说明了 agent 可以调用的命令和读写的文件格式。
-把这个文件夹复制到 Claude Code 的 `~/.claude/skills/` 或 Codex 的 `~/.codex/skills/`。
-在 Obsidian 桌面版的「设置 → 通用」中启用命令行界面。
 
 ## 写成什么样
 
@@ -131,3 +125,12 @@ npm run build   # tsc 再 esbuild → main.js
 ## 许可
 
 MIT。
+
+<details>
+<summary><b>让你的 AI agent 调用</b></summary>
+
+[`skills/said-today/`](skills/said-today/) 说明了 agent 可以调用的命令和读写的文件格式。
+把这个文件夹复制到 Claude Code 的 `~/.claude/skills/` 或 Codex 的 `~/.codex/skills/`。
+在 Obsidian 桌面版的「设置 → 通用」中启用命令行界面。
+
+</details>
