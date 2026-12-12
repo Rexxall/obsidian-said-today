@@ -9,6 +9,7 @@ import SaidTodayPlugin from '../src/main';
 import { PreviewModal, PreviewOptions, leaveOut } from '../src/previewModal';
 import { RenderOptions, renderBlock } from '../src/render';
 import { SAMPLE_DAY, SAMPLE_DAY_START, SAMPLE_ZONE, sampleDrafts } from '../src/sample';
+import { Scheduler } from '../src/scheduler';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import { DayDraft } from '../src/types';
 
@@ -221,3 +222,138 @@ test('today written from a preview after the run time counts as the day\'s run, 
 		PreviewModal.prototype.open = openBefore;
 	}
 });
+
+const due = Date.parse(`${SAMPLE_DAY}T23:30:00+09:00`);
+const source = { enabled: true, path: fixtures };
+
+test('restarting at the first saved preview fingerprint cannot replay a retry', async () => {
+	let note = '# Day\n';
+	const app = { vault: {
+		getFileByPath: () => ({ path: `${SAMPLE_DAY}.md` }),
+		cachedRead: async () => note,
+		process: async (_file: unknown, change: (text: string) => string) => { note = change(note); return note; },
+	} };
+	const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = { settings: { consentVersion: 1, timeZone: SAMPLE_ZONE, claude: source, pick: 'all' } };
+	await plugin.loadStore();
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function () { opened.push(this); };
+	try {
+		await plugin.writeDays([SAMPLE_DAY]);
+		await new Scheduler(plugin).check(due);
+		assert.equal(plugin.progress.retry?.day, SAMPLE_DAY);
+		const { drafts, opts } = opened[0] as unknown as { drafts: DayDraft[]; opts: PreviewOptions };
+		assert.equal(drafts[0].entries[0].shown, 'Help me plan the tomato beds');
+		leaveOut(drafts[0], 0);
+		plugin.settings.previewBeforeWrite = false;
+		const saves: unknown[] = [];
+		plugin.saveData = async data => { saves.push(structuredClone(data)); };
+		await opts.onWrite?.(drafts);
+		assert.ok(note.includes('Cherry and Roma') && !note.includes('tomato beds'));
+		const written = note;
+		const restarted = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		restarted.stored = saves[0];
+		await restarted.loadStore();
+		assert.ok(restarted.progress.written[SAMPLE_DAY]);
+		await new Scheduler(restarted).start(due + 60_000);
+		assert.equal(note, written, 'the entry left out must stay out after a crash');
+		assert.equal(saves.length, 1, 'the fingerprint and the preview decision are saved together');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
+});
+
+test('a successful automatic retry saves its fingerprint without a pending retry', async () => {
+	const app = { vault: {
+		getFileByPath: () => ({ path: `${SAMPLE_DAY}.md` }),
+		cachedRead: async () => '# Day\n',
+		process: async (_file: unknown, change: (text: string) => string) => change('# Day\n'),
+	} };
+	const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = {
+		settings: { consentVersion: 1, timeZone: SAMPLE_ZONE, claude: source, previewBeforeWrite: false, dayIndex: false },
+		progress: { lastScheduledDay: SAMPLE_DAY, retry: { day: SAMPLE_DAY, since: due } },
+	};
+	await plugin.loadStore();
+	const pending: boolean[] = [];
+	plugin.saveData = async data => {
+		if (data.progress.written[SAMPLE_DAY]) pending.push(!!data.progress.retry);
+	};
+	await new Scheduler(plugin).start(due + 60_000);
+	assert.deepEqual(pending, [false], 'the retry is settled in the same save as the fingerprint');
+});
+
+test('cancelling the first ribbon preview across run time prevents a silent write', async t => {
+	let now = due - 60_000;
+	t.mock.method(Date, 'now', () => now);
+	const app = { workspace: { onLayoutReady: () => undefined } };
+	const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = { settings: { timeZone: SAMPLE_ZONE, previewBeforeWrite: false, pick: 'all' } };
+	await plugin.onload();
+	plugin.settings.consentVersion = 1;
+	plugin.settings.claude = source;
+	plugin.saveData = async data => { plugin.stored = structuredClone(data); };
+	plugin.sectionsNow = async () => ({});
+	const writes: string[] = [];
+	plugin.writeDrafts = async drafts => { writes.push(...drafts.map(d => d.day)); return drafts.map(d => d.day); };
+	const openBefore = PreviewModal.prototype.open;
+	const opened = new Promise<PreviewModal>(resolve => {
+		PreviewModal.prototype.open = function () { resolve(this); };
+	});
+	try {
+		plugin.ribbonIcons[0].callback();
+		const preview = await opened;
+		const scheduler = new Scheduler(plugin);
+		now = due;
+		await scheduler.check();
+		const [draft] = (preview as unknown as { drafts: DayDraft[] }).drafts;
+		assert.ok(draft.entries.length > 1);
+		leaveOut(draft, 0);
+		now = due + 1000;
+		preview.onClose();
+		await scheduler.check(due + 60_000);
+		assert.deepEqual(writes, []);
+		assert.equal(plugin.progress.retry, undefined);
+		const restarted = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+		restarted.stored = structuredClone(plugin.stored);
+		await restarted.loadStore();
+		restarted.sectionsNow = plugin.sectionsNow;
+		restarted.writeDrafts = plugin.writeDrafts;
+		await new Scheduler(restarted).start(due + 60_000);
+		assert.deepEqual(writes, []);
+		await plugin.writeDays([SAMPLE_DAY]);
+		assert.deepEqual(writes, [SAMPLE_DAY], 'an explicit write is still allowed');
+		await scheduler.check(due + 86_400_000);
+		assert.deepEqual(writes, [SAMPLE_DAY, '2026-03-11'], 'the next scheduled day still runs');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
+});
+
+test('the first preview cancelled just after run time also blocks the first timer tick', async t => {
+	t.mock.method(Date, 'now', () => due + 1000);
+	for (const inFlight of [false, true]) await cancelAtFirstTick(inFlight);
+});
+
+async function cancelAtFirstTick(inFlight: boolean): Promise<void> {
+	const plugin = new SaidTodayPlugin({}, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = { settings: { consentVersion: 1, timeZone: SAMPLE_ZONE, previewBeforeWrite: false, claude: source } };
+	await plugin.loadStore();
+	plugin.sectionsNow = async () => ({});
+	let writes = 0;
+	plugin.writeDrafts = async drafts => { writes++; return drafts.map(d => d.day); };
+	const opened: PreviewModal[] = [];
+	const openBefore = PreviewModal.prototype.open;
+	PreviewModal.prototype.open = function () { opened.push(this); };
+	try {
+		await plugin.writeDays([SAMPLE_DAY], true);
+		const scheduler = new Scheduler(plugin);
+		const checking = inFlight ? scheduler.check(due + 1000) : undefined;
+		opened[0].onClose();
+		await (checking ?? scheduler.check(due + 30_000));
+		assert.equal(writes, 0, inFlight ? 'during the timer save' : 'before the timer');
+	} finally {
+		PreviewModal.prototype.open = openBefore;
+	}
+}

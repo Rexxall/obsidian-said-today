@@ -43,8 +43,8 @@ export default class SaidTodayPlugin extends Plugin {
 	settings: SaidTodaySettings = { ...DEFAULT_SETTINGS };
 	progress: Progress = { ...DEFAULT_PROGRESS, files: {}, written: {} };
 	private scheduler = new Scheduler(this);
-	/** Days shown in a preview that is still open, so a catch-up and a manual run do not stack two previews of one day. */
-	private previewing = new Set<string>();
+	/** Open previews by day. The value is true for a preview forced by the first-run icon. */
+	private previewing = new Map<string, boolean>();
 	/** When each day was last written from a preview this session; a scheduled retry leaves those alone. */
 	private previewWrites = new Map<string, number>();
 	/** Shown until a source is on. */
@@ -52,6 +52,10 @@ export default class SaidTodayPlugin extends Plugin {
 
 	previewOpen(day: string): boolean {
 		return this.previewing.has(day);
+	}
+
+	firstPreviewOpen(day: string): boolean {
+		return this.previewing.get(day) === true;
 	}
 
 	writtenInPreview(day: string, since: number): boolean {
@@ -154,7 +158,7 @@ export default class SaidTodayPlugin extends Plugin {
 			days = days.filter(d => !this.previewing.has(d));
 			if (!days.length) return open;
 		}
-		if (preview) for (const d of days) this.previewing.add(d);
+		if (preview) for (const d of days) this.previewing.set(d, forcePreview);
 		const release = () => { if (preview) for (const d of days) this.previewing.delete(d); };
 		const notice = new Notice(days.length === 1
 			? t(`Reading ${days[0]}…`, `正在读取 ${days[0]} 的记录…`, `${days[0]} の記録を読み込み中…`)
@@ -177,17 +181,18 @@ export default class SaidTodayPlugin extends Plugin {
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
 			if (preview) {
+				let confirmed = false;
 				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: async d => {
 					const done = await this.writeDrafts(d, seen);
-					const today = this.today();
-					for (const day of done) {
-						this.previewWrites.set(day, Date.now());
-						if (this.progress.retry?.day === day) this.progress.retry = undefined;
-						// Today written by you after the run time: the run is done for today, across a restart too.
-						if (day === today && this.scheduler.pastRunTime() && this.progress.lastScheduledDay < today) this.progress.lastScheduledDay = today;
-					}
+					for (const day of done) this.previewWrites.set(day, Date.now());
+					this.finishScheduledRun(done);
 					await this.saveStore();
-				}, onClose: release }).open();
+					confirmed = true;
+				}, onClose: () => {
+					release();
+					// A cancelled first-run preview must not be followed by an unattended write.
+					if (forcePreview && !confirmed && this.finishScheduledRun(days)) void this.saveStore();
+				} }).open();
 				return open;
 			}
 		} catch (error) {
@@ -207,6 +212,17 @@ export default class SaidTodayPlugin extends Plugin {
 		const kept = drafts.filter(d => !edited.includes(d.day) && !unreadable.includes(d.day));
 		if (kept.length) await this.writeDrafts(kept);
 		return open;
+	}
+
+	/** Resolve only the run that overlapped this preview, including the minute before the timer first checks. */
+	private finishScheduledRun(days: string[]): boolean {
+		const today = this.today();
+		const retry = this.progress.retry;
+		const pending = !!retry && days.includes(retry.day);
+		const due = days.includes(today) && this.progress.lastScheduledDay < today && this.scheduler.pastRunTime();
+		if (pending) this.progress.retry = undefined;
+		if (due) this.progress.lastScheduledDay = today;
+		return pending || due;
 	}
 
 	/** The section now in each day's note, as a fingerprint; null where the note or the section does not exist. */
@@ -265,7 +281,7 @@ export default class SaidTodayPlugin extends Plugin {
 	 * the plugin last wrote, or what was there when the preview opened (`seen`, whose warning you accepted). A section
 	 * changed in between is left alone and reported, so edits made while a preview is open are never lost.
 	 */
-	async writeDrafts(drafts: DayDraft[], seen: Record<string, string | null> = {}): Promise<string[]> {
+	async writeDrafts(drafts: DayDraft[], seen?: Record<string, string | null>): Promise<string[]> {
 		const cfg = dailyNoteConfig(this.app);
 		const heading = this.settings.heading.trim();
 		const written: string[] = [];
@@ -273,7 +289,7 @@ export default class SaidTodayPlugin extends Plugin {
 		const skipped: string[] = [];
 		for (const draft of drafts) {
 			const known = this.progress.written[draft.day];
-			const shown = draft.day in seen ? seen[draft.day] : undefined;
+			const shown = seen?.[draft.day];
 			const exists = !!this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day));
 			// What the section may be now without holding anything of yours: what the preview showed (no note there meant
 			// you chose to write it anew), or without a preview, what the plugin last wrote.
@@ -296,12 +312,15 @@ export default class SaidTodayPlugin extends Plugin {
 			});
 			if (changed) { skipped.push(draft.day); continue; }
 			this.progress.written[draft.day] = fingerprint(block);
+			// Never persist a new fingerprint with a retry that would overwrite it on restart.
+			if (this.progress.retry?.day === draft.day) this.progress.retry = undefined;
 			written.push(file.path);
 			days.push(draft.day);
 			if (draft.day > this.progress.lastWrittenDay) this.progress.lastWrittenDay = draft.day;
 		}
-		await this.saveStore();
-		if (skipped.length) this.noticeSkipped(skipped, Object.keys(seen).length > 0);
+		// A preview saves once in onWrite, together with the day's scheduling decision.
+		if (!seen) await this.saveStore();
+		if (skipped.length) this.noticeSkipped(skipped, !!seen);
 		if (!written.length) return days;
 		new Notice(written.length === 1
 			? t(`Written to ${written[0]}`, `已写入 ${written[0]}`, `${written[0]} に書き込みました`)

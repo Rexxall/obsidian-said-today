@@ -126,3 +126,22 @@ test('a custom rule that keeps a secret a built-in rule hides gives way to [remo
 	const named = [...BUILTIN_RULES, ...parseCustomRules(['Project Nimbus => [proj]']).rules];
 	assert.equal(redact('see Project Nimbus today', named).text, 'see [proj] today');
 });
+
+test('custom lookaround captures cannot copy protected text outside the match', () => {
+	const mask = (text: string, line: string) => redact(text, [...BUILTIN_RULES, ...parseCustomRules([line]).rules]).text;
+	const ref = 'ref: ?token=]Blue4299';
+	assert.equal(mask(ref, 'ref: \\?token=(?=(\\S+)) => $1'), '[removed]');
+	assert.equal(mask('a@example.org ' + ref, '(ref): (?=\\?token=(\\S+)) => [$2]'), '[email] [removed]?token=[removed]');
+	assert.equal(mask(ref + ' end', '(?<=(Blue4299) )end => [$1]'), 'ref: ?token=[removed] [removed]');
+	assert.equal(mask(ref, '(ref): (?=\\?token=(\\S+)) => [$1]'), '[ref]?token=[removed]', 'an unused capture does not block a safe replacement');
+	assert.equal(mask('ref: garden', 'ref: (?=(\\w+)) => [$1]'), '[garden]garden');
+	assert.equal(mask('Blue4299 ' + ref, 'Blue4299 ref: (?=\\?token=\\](\\w+)) => $1'), '[removed]?token=[removed]', 'same text, different capture position');
+});
+
+test('a protected label leaves a safe custom marker intact', () => {
+	const mask = (replacement: string) => redact('?token=]Blue4299 visible', [
+		...BUILTIN_RULES, ...parseCustomRules(['(\\]Blue4299) visible => ' + replacement]).rules,
+	]).text;
+	assert.equal(mask('$1[tag]'), '?token=[tag]');
+	assert.equal(mask('$1[tag]$1'), '?token=[removed]');
+});

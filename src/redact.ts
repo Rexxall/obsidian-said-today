@@ -1,3 +1,4 @@
+/// <reference lib="es2022.regexp" />
 import { BUILTIN_RULES as RULES_030 } from './legacy/redact-0.3.0';
 import { BUILTIN_RULES as RULES_040 } from './legacy/redact-0.4.0';
 
@@ -106,21 +107,30 @@ export interface Redacted {
 }
 
 
-function expand(replacement: string, match: RegExpMatchArray): string {
-	return replacement.replace(/\$(\d)/g, (_, n: string) => match[Number(n)] ?? '');
+function expand(replacement: string, match: RegExpMatchArray, from: number, captures: Array<[number, number]>): string {
+	return replacement.replace(/\$(\d)/g, (_, n: string) => {
+		// Lookaround can copy text outside the match. Keep the source of each group actually used.
+		const range = match.indices?.[Number(n)];
+		if (range && range[0] < range[1]) captures.push([from + range[0], from + range[1]]);
+		return match[Number(n)] ?? '';
+	});
 }
 
 /** Applies the rules left to right; replaced text is never scanned again, so markers cannot be re-redacted. */
 /** One match, in positions of the original text: `start`..`secret` is kept as it was (a label such as "password="),
  *  `secret`..`end` is taken out and `mask` put in its place. */
-interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean }
+interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean; captures?: Array<[number, number]> }
 
 /** Every match of the rules, applied one after another as before: a rule never looks inside an earlier match. */
 function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 	let free: Array<[number, number]> = [[0, text.length]];
 	const spans: Span[] = [];
 	for (const rule of rules) {
-		const re = new RegExp(rule.pattern.source, rule.pattern.flags.includes('g') ? rule.pattern.flags : `${rule.pattern.flags}g`);
+		const custom = rules !== RULES_030 && rules !== RULES_040 && !BUILTIN_RULES.includes(rule);
+		let flags = rule.pattern.flags;
+		if (!flags.includes('g')) flags += 'g';
+		if (custom && /\$\d/.test(rule.replacement) && !flags.includes('d')) flags += 'd';
+		const re = new RegExp(rule.pattern.source, flags);
 		const next: Array<[number, number]> = [];
 		for (const [from, to] of free) {
 			const part = text.slice(from, to);
@@ -131,9 +141,11 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 				if (at > last) next.push([from + last, from + at]);
 				// "$1[removed]" keeps a label such as "password=" only when the first group really opens the match and
 				// something follows it; otherwise the whole match is replaced by the expansion, as before.
-				const full = expand(rule.replacement, m);
-				const label = rule.replacement.startsWith('$1') && m[1] && m[0].startsWith(m[1]) && m[1].length < m[0].length && full.startsWith(m[1]) ? m[1] : '';
-				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask: full.slice(label.length), custom: !BUILTIN_RULES.includes(rule) });
+				const captures: Array<[number, number]> = [];
+				const label = rule.replacement.startsWith('$1') && m[1] && m[1].length < m[0].length
+					&& (m.indices ? m.indices[1][0] === at : m[0].startsWith(m[1])) ? m[1] : '';
+				const mask = expand(label ? rule.replacement.slice(2) : rule.replacement, m, from, captures);
+				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask, custom, captures });
 				last = at + m[0].length;
 			}
 			if (last < part.length) next.push([from + last, to]);
@@ -181,7 +193,7 @@ function closesLink(text: string, i: number): boolean {
  * the characters their rules would have removed are removed too; only a closing bracket that ends a Markdown link
  * is left to the link. Each stretch of removed characters gets one placeholder.
  */
-function plan(text: string, rules: RedactionRule[]): Span[] {
+function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] {
 	const spans = matchSpans(text, rules);
 	if (!rules.includes(BUILTIN_RULES[0])) return spans.sort((a, b) => a.start - b.start);
 	const removed = new Uint8Array(text.length);
@@ -195,8 +207,18 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 	// one space) is checked with the built-in and earlier rules too, so snake_case or doubled marks hide nothing.
 	const flat = flatten(text);
 	if (flat.text !== text) {
-		for (const floor of [matchSpans(flat.text, BUILTIN_RULES), matchSpans(flat.text, RULES_030), matchSpans(flat.text, RULES_040)]) {
-			for (const s of floor) for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o)) removed[o] = guarded[o] = 1;
+		for (const floor of [matchSpans(flat.text, assistant ? rules : BUILTIN_RULES), matchSpans(flat.text, RULES_030), matchSpans(flat.text, RULES_040)]) {
+			for (const s of floor) {
+				if (s.custom) {
+					// Assistant lines used to reach custom rules with underscores already replaced by spaces.
+					const secret = flat.from[s.secret], end = flat.to[s.end - 1];
+					const captures = s.captures?.map(([a, b]): [number, number] => [flat.from[a], flat.to[b - 1]]);
+					spans.push({ ...s, start: flat.from[s.start], secret, end, captures });
+					removed.fill(1, secret, end);
+					continue;
+				}
+				for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o)) removed[o] = guarded[o] = 1;
+			}
 		}
 	}
 	const out: Span[] = [];
@@ -208,7 +230,12 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 		const own = spans.find(s => s.secret >= k && s.end <= e && s.secret < s.end);
 		// A custom placeholder may repeat what it matched ("$1"). Over a secret a built-in or earlier rule hides, it
 		// gives way to [removed]; elsewhere it still goes through the built-in rules.
-		const covers = own?.custom && guarded.subarray(own.secret, own.end).includes(1);
+		const covers = own?.custom && (guarded.subarray(own.secret, own.end).includes(1) || own.captures?.some(([a, b]) => {
+			if (guarded.subarray(a, b).includes(1)) return true;
+			// A lookaround in one spelling must not restore a different match hidden in the other spelling.
+			if (!assistant || flat.text === text) return false;
+			return removed.subarray(a, Math.min(b, own.secret)).includes(1) || removed.subarray(Math.max(a, own.end), b).includes(1);
+		}));
 		const mask = !own || covers ? '[removed]' : own.custom ? redact(own.mask, BUILTIN_RULES).text : own.mask;
 		out.push({ start: k, secret: k, end: e, mask });
 		k = e;
@@ -216,11 +243,11 @@ function plan(text: string, rules: RedactionRule[]): Span[] {
 	return out;
 }
 
-export function redact(text: string, rules: RedactionRule[]): Redacted {
+export function redact(text: string, rules: RedactionRule[], assistant = false): Redacted {
 	const marks: Array<[number, number]> = [];
 	let out = '';
 	let at = 0;
-	const spans = plan(text, rules);
+	const spans = plan(text, rules, assistant);
 	for (const s of spans) {
 		out += text.slice(at, s.secret);
 		marks.push([out.length, out.length + s.mask.length]);

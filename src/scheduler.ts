@@ -15,6 +15,7 @@ export interface ScheduleHost {
 	writtenInPreview?(day: string, since: number): boolean;
 	/** Whether a preview of this day is open right now. */
 	previewOpen?(day: string): boolean;
+	firstPreviewOpen?(day: string): boolean;
 }
 
 export function canRun(h: ScheduleHost): boolean {
@@ -56,7 +57,10 @@ export class Scheduler {
 		const today = this.host.today(nowMs);
 		if (this.host.progress.lastScheduledDay >= today) return;
 		this.host.progress.lastScheduledDay = today;
+		// The first-run preview may close during the save. Never queue an automatic retry behind it.
+		const firstPreview = this.host.firstPreviewOpen?.(today);
 		await this.host.saveStore();
+		if (firstPreview || this.host.firstPreviewOpen?.(today)) return;
 		// Written from a preview since the run time (before this minute's check came round): that write stands.
 		const dueAt = nowMs - (now - due) * 60_000 - (nowMs % 60_000);
 		if (this.host.writtenInPreview?.(today, dueAt)) return;
@@ -87,6 +91,7 @@ export class Scheduler {
 		// Its preview is still open: wait quietly, without a notice every minute.
 		if (this.host.previewOpen?.(pending.day)) return;
 		if (!this.host.writtenInPreview?.(pending.day, pending.since) && (await this.host.writeDays([pending.day])).includes(pending.day)) return;
+		if (this.host.progress.retry !== pending) return;
 		this.host.progress.retry = undefined;
 		await this.host.saveStore();
 	}

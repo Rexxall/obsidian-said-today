@@ -116,3 +116,34 @@ test('doubled marks in the assistant line hide no card or phone, and a custom pl
 	const all = JSON.stringify(d.entries.map(e => [e.shown, e.contextShown]));
 	assert.ok(!/1234-5678|4111__1111|Blue4299/.test(all), all);
 });
+
+test('assistant underscores also match custom rules written with spaces', () => {
+	const [d] = buildDrafts(['2026-03-10'], [u({
+		text: 'Project_Nimbus', sessionTitle: 'Project_Nimbus',
+		context: assistantContext('Project_Nimbus and Project__Nimbus, other_words ghp_abcdefghijklmnopqrstuvwxyz0123'),
+	})], [], settings({ customRedactions: ['Project Nimbus => [proj]'] }));
+	const [entry] = d.entries;
+	assert.equal(entry.contextShown, '[proj] and [proj], other_words [key removed]');
+	assert.equal(entry.redactions, 3);
+	assert.equal(entry.shown, 'Project_Nimbus');
+	assert.equal(entry.sessionTitle, 'Project_Nimbus');
+});
+
+test('flattened custom captures respect the original key positions', () => {
+	const context = assistantContext('work______________________item: key ghp_abcdefghijklmnopqrstuvwxyz0123');
+	const [draft] = buildDrafts(['2026-03-10'], [u({ context })], [], settings({
+		customRedactions: ['work item: (?=key ghp (\\w+)) => [$1]'],
+	}));
+	assert.equal(draft.entries[0].contextShown, '[removed]key [key removed]');
+});
+
+test('assistant captures cannot restore a custom secret from the other spelling', () => {
+	const context = assistantContext('ref_tag: code ACME_Nimbus');
+	for (const customRedactions of [
+		['ACME_\\w+ => [ticket]', 'ref tag: (?=code ACME (\\w+)) => [$1]'],
+		['ACME \\w+ => [ticket]', 'ref_tag: (?=code ACME_(\\w+)) => [$1]'],
+	]) {
+		const [draft] = buildDrafts(['2026-03-10'], [u({ context })], [], settings({ customRedactions }));
+		assert.equal(draft.entries[0].contextShown, '[removed]code [ticket]');
+	}
+});
