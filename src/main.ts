@@ -22,6 +22,8 @@ export interface Progress {
 	written: Record<string, string>;
 	/** A scheduled day found in an open preview, and when: collected again once that preview closes unwritten. */
 	retry?: { day: string; since: number };
+	/** Automatic writes for this diary day wait for confirmation from the first-run icon. */
+	firstPreviewDay?: string;
 }
 
 interface Store {
@@ -47,8 +49,9 @@ export default class SaidTodayPlugin extends Plugin {
 	private previewing = new Map<string, boolean>();
 	/** When each day was last written from a preview this session; a scheduled retry leaves those alone. */
 	private previewWrites = new Map<string, number>();
-	/** Shown until a source is on. */
+	/** Kept through the first preview so a cancelled preview can be opened again. */
 	private firstRunIcon: HTMLElement | null = null;
+	private choosingSource = false;
 
 	previewOpen(day: string): boolean {
 		return this.previewing.has(day);
@@ -75,14 +78,15 @@ export default class SaidTodayPlugin extends Plugin {
 		this.addCommand({ id: 'write-day', name: t('Write a chosen day', '选择日期写入日记', '日付を選んで書き込む'), callback: () => new DateModal(this.app, addDays(this.today(), -1), day => void this.writeDays([day])).open() });
 		this.addCommand({ id: 'sample-preview', name: t('See a sample preview', '预览示例', 'サンプルをプレビュー'), callback: () => void this.showSample() });
 		this.addCommand({ id: 'review-folders', name: t('Review folders read outside the vault', '查看读取的库外文件夹', '保管庫の外で読み取るフォルダを確認'), callback: () => new ConsentModal(this, null, () => undefined).open() });
-		// Until a source is on there is nothing to run, so a first-time user gets one ribbon icon that opens the source list.
-		// Vaults that already read a source load without it, as before.
-		// It goes away as soon as a source is saved, and it always leads to a preview, never straight to a write.
-		if (!this.hasSourceOn()) {
-			const icon = this.firstRunIcon = this.addRibbonIcon('message-square', t('Said Today: choose what to read', 'Said Today：选择要读取的来源', 'Said Today：読み込み元を選ぶ'), () => {
-				const preview = () => { icon.remove?.(); this.firstRunIcon = null; void this.writeDays([this.today()], true); };
-				if (this.hasSourceOn()) preview();
-				else new ConsentModal(this, null, saved => { if (saved && this.hasSourceOn()) preview(); }).open();
+		if (!this.hasSourceOn() || (this.progress.firstPreviewDay && this.progress.firstPreviewDay === this.today())) {
+			this.firstRunIcon = this.addRibbonIcon('message-square', t('Said Today: choose what to read', 'Said Today：选择要读取的来源', 'Said Today：読み込み元を選ぶ'), () => {
+				if (this.hasSourceOn()) return void this.writeDays([this.today()], true);
+				// The dialog saves the source before its close callback starts the preview.
+				this.choosingSource = true;
+				new ConsentModal(this, null, saved => {
+					this.choosingSource = false;
+					if (saved && this.hasSourceOn()) void this.writeDays([this.today()], true);
+				}).open();
 			});
 		}
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
@@ -110,12 +114,16 @@ export default class SaidTodayPlugin extends Plugin {
 			written: p?.written && typeof p.written === 'object' ? p.written : {},
 			retry: p?.retry && typeof p.retry.day === 'string' && typeof p.retry.since === 'number' ? p.retry : undefined,
 		};
+		if (typeof p?.firstPreviewDay === 'string') this.progress.firstPreviewDay = p.firstPreviewDay;
 		if (migrateSettings(this.settings, raw)) await this.saveStore();
 	}
 
 	async saveStore(): Promise<void> {
 		// A source turned on in the settings: the first-run icon has done its job.
-		if (this.firstRunIcon && this.hasSourceOn()) { this.firstRunIcon.remove?.(); this.firstRunIcon = null; }
+		if (this.firstRunIcon && this.hasSourceOn() && this.progress.firstPreviewDay !== this.today()) {
+			this.firstRunIcon.remove?.();
+			this.firstRunIcon = null;
+		}
 		const paths = Object.keys(this.progress.files);
 		if (paths.length > FILE_CACHE_LIMIT) {
 			paths.sort((a, b) => this.progress.files[a].mtime - this.progress.files[b].mtime);
@@ -127,6 +135,7 @@ export default class SaidTodayPlugin extends Plugin {
 	}
 
 	saveSettings(): Promise<void> {
+		if (this.choosingSource && this.hasSourceOn()) this.progress.firstPreviewDay = this.today();
 		return this.saveStore();
 	}
 
@@ -159,6 +168,7 @@ export default class SaidTodayPlugin extends Plugin {
 			if (!days.length) return open;
 		}
 		if (preview) for (const d of days) this.previewing.set(d, forcePreview);
+		if (forcePreview) this.progress.firstPreviewDay = days[0];
 		const release = () => { if (preview) for (const d of days) this.previewing.delete(d); };
 		const notice = new Notice(days.length === 1
 			? t(`Reading ${days[0]}…`, `正在读取 ${days[0]} 的记录…`, `${days[0]} の記録を読み込み中…`)
@@ -169,6 +179,10 @@ export default class SaidTodayPlugin extends Plugin {
 		} catch (error) {
 			notice.hide();
 			release();
+			if (forcePreview) {
+				delete this.progress.firstPreviewDay;
+				await this.saveStore();
+			}
 			const reason = error instanceof Error ? error.message : String(error);
 			new Notice(t(`The logs could not be read: ${reason}`, `无法读取日志：${reason}`, `ログを読み込めませんでした：${reason}`));
 			return open;
@@ -185,6 +199,7 @@ export default class SaidTodayPlugin extends Plugin {
 				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: async d => {
 					const done = await this.writeDrafts(d, seen);
 					for (const day of done) this.previewWrites.set(day, Date.now());
+					if (forcePreview && this.progress.firstPreviewDay && done.includes(this.progress.firstPreviewDay)) delete this.progress.firstPreviewDay;
 					this.finishScheduledRun(done);
 					await this.saveStore();
 					confirmed = true;

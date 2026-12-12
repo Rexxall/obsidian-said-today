@@ -3,8 +3,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { CollectSettings, collectDays } from '../src/collect';
+import { ConsentModal } from '../src/consentModal';
 import SaidTodayPlugin from '../src/main';
 import { PreviewModal, PreviewOptions, leaveOut } from '../src/previewModal';
 import { RenderOptions, renderBlock } from '../src/render';
@@ -357,3 +358,147 @@ async function cancelAtFirstTick(inFlight: boolean): Promise<void> {
 		PreviewModal.prototype.open = openBefore;
 	}
 }
+
+async function previewBeforeRun(t: TestContext, stored?: unknown) {
+	const plugin = new SaidTodayPlugin({ workspace: { onLayoutReady: () => undefined } }, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = stored ?? { settings: { timeZone: SAMPLE_ZONE, previewBeforeWrite: false, dayIndex: true } };
+	plugin.saveData = async data => { plugin.stored = structuredClone(data); };
+	plugin.sectionsNow = async () => ({});
+	const writes: string[] = [];
+	plugin.writeDrafts = async drafts => { writes.push(...drafts.map(d => d.day)); return drafts.map(d => d.day); };
+	let click: (() => void) | undefined;
+	plugin.addRibbonIcon = (_icon, _title, callback) => {
+		click = callback;
+		return { remove: () => { click = undefined; } } as HTMLElement;
+	};
+	await plugin.onload();
+	const opened: PreviewModal[] = [];
+	t.mock.method(PreviewModal.prototype, 'open', function (this: PreviewModal) { opened.push(this); });
+	let consent: ConsentModal | undefined;
+	t.mock.method(ConsentModal.prototype, 'open', function (this: ConsentModal) { consent = this; });
+	let reading: Promise<string[]> | undefined;
+	const write = plugin.writeDays.bind(plugin);
+	plugin.writeDays = (...args) => reading = write(...args);
+	const clickRibbon = async (beforeClose?: () => Promise<void>) => {
+		assert.ok(click, 'the ribbon icon is available');
+		click();
+		if (consent) {
+			// The source dialog saves settings before reporting that it closed.
+			plugin.settings.consentVersion = 1;
+			plugin.settings.claude = source;
+			await plugin.saveSettings();
+			await beforeClose?.();
+			Object.assign(consent, { saved: true }).onClose();
+			consent = undefined;
+		}
+		await reading;
+	};
+	const ribbonPreview = async (beforeClose?: () => Promise<void>) => {
+		await clickRibbon(beforeClose);
+		const modal = opened.shift();
+		assert.ok(modal, 'the icon forces a preview');
+		return modal;
+	};
+	return { plugin, writes, opened, clickRibbon, ribbonPreview, hasIcon: () => !!click, scheduler: new Scheduler(plugin) };
+}
+
+test('a failed first ribbon read leaves the same-day timer enabled after restart', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const { plugin, clickRibbon, opened, writes } = await previewBeforeRun(t);
+	await clickRibbon(async () => {
+		assert.equal(plugin.stored.progress.firstPreviewDay, SAMPLE_DAY);
+		Object.assign(plugin, { fileCache: () => { throw new Error('log cache unavailable'); } });
+	});
+	assert.equal(opened.length, 0);
+	assert.deepEqual(writes, []);
+	assert.equal(plugin.progress.firstPreviewDay, undefined);
+	assert.equal(plugin.stored.progress.firstPreviewDay, undefined);
+	const restarted = await previewBeforeRun(t, plugin.stored);
+	await restarted.scheduler.check(due);
+	assert.deepEqual(restarted.writes, [SAMPLE_DAY]);
+});
+
+test('first cancellation before run time blocks the timer and retry after restart', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const { plugin, ribbonPreview, scheduler, writes } = await previewBeforeRun(t);
+	(await ribbonPreview()).onClose();
+	const saved = structuredClone(plugin.stored);
+	await scheduler.check(due);
+	await scheduler.check(due + 60_000);
+	assert.deepEqual(writes, []);
+	const restarted = await previewBeforeRun(t, saved);
+	assert.ok(restarted.hasIcon());
+	await restarted.scheduler.start(due);
+	await restarted.scheduler.check(due);
+	assert.deepEqual(restarted.writes, []);
+	assert.equal(restarted.plugin.progress.retry, undefined);
+});
+
+test('the timer waits between saving the source and opening the first preview', async t => {
+	let now = due - 1000;
+	t.mock.method(Date, 'now', () => now);
+	const { ribbonPreview, scheduler, writes } = await previewBeforeRun(t);
+	const preview = await ribbonPreview(async () => {
+		now = due;
+		await scheduler.check();
+	});
+	preview.onClose();
+	await scheduler.check(due + 60_000);
+	assert.deepEqual(writes, []);
+});
+
+test('confirming a second ribbon preview restores the same-day timer', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const { ribbonPreview, scheduler, writes, hasIcon } = await previewBeforeRun(t);
+	(await ribbonPreview()).onClose();
+	const second = await ribbonPreview();
+	assert.deepEqual(writes, []);
+	const { opts, drafts } = second as unknown as { opts: PreviewOptions; drafts: DayDraft[] };
+	await opts.onWrite!(drafts);
+	second.onClose();
+	assert.equal(hasIcon(), false);
+	assert.deepEqual(writes, [SAMPLE_DAY]);
+	await scheduler.check(due);
+	assert.deepEqual(writes, [SAMPLE_DAY, SAMPLE_DAY]);
+});
+
+test('catch-up skips the cancelled day and the next day runs normally', async t => {
+	let now = due - 60_000;
+	t.mock.method(Date, 'now', () => now);
+	const { plugin, ribbonPreview } = await previewBeforeRun(t);
+	plugin.progress.lastScheduledDay = '2026-03-08';
+	(await ribbonPreview()).onClose();
+	now = due + 86_400_000;
+	const restarted = await previewBeforeRun(t, structuredClone(plugin.stored));
+	await restarted.scheduler.start();
+	await restarted.scheduler.check();
+	assert.deepEqual(restarted.writes, ['2026-03-09', '2026-03-11']);
+	assert.equal(restarted.hasIcon(), false);
+});
+
+test('a saved retry cannot replay a cancelled first preview', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const { plugin, ribbonPreview } = await previewBeforeRun(t);
+	(await ribbonPreview()).onClose();
+	const saved = structuredClone(plugin.stored);
+	saved.progress.retry = { day: SAMPLE_DAY, since: due };
+	const restarted = await previewBeforeRun(t, saved);
+	await restarted.scheduler.start(due);
+	assert.deepEqual(restarted.writes, []);
+	assert.equal(restarted.plugin.progress.retry, undefined);
+});
+
+test('cancelling an ordinary preview leaves an existing user’s timer alone', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const stored = { settings: { timeZone: SAMPLE_ZONE, consentVersion: 1, claude: source, dayIndex: false }, progress: { lastScheduledDay: '2026-03-09' } };
+	const { plugin, opened, scheduler, writes, hasIcon } = await previewBeforeRun(t, stored);
+	const before = structuredClone(plugin.progress);
+	await plugin.writeDays([SAMPLE_DAY]);
+	opened[0].onClose();
+	assert.equal(hasIcon(), false);
+	assert.deepEqual(plugin.stored.progress, { ...before, files: plugin.progress.files });
+	assert.ok(!('firstPreviewDay' in plugin.stored.progress));
+	plugin.settings.previewBeforeWrite = false;
+	await scheduler.check(due);
+	assert.deepEqual(writes, [SAMPLE_DAY]);
+});

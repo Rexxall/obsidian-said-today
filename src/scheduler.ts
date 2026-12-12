@@ -5,7 +5,7 @@ export const MAX_CATCH_UP_DAYS = 7;
 /** What the scheduler needs from the plugin. */
 export interface ScheduleHost {
 	settings: { runTime: string; dayStartHour?: number; catchUpMissedDays: boolean; consentVersion: number; claude: { enabled: boolean }; codex: { enabled: boolean }; chatgpt: { enabled: boolean } };
-	progress: { lastScheduledDay: string; retry?: { day: string; since: number } };
+	progress: { lastScheduledDay: string; retry?: { day: string; since: number }; firstPreviewDay?: string };
 	zone(): string;
 	today(nowMs?: number): string;
 	saveStore(): Promise<void>;
@@ -40,7 +40,7 @@ export class Scheduler {
 		if (this.host.progress.retry) await this.retry();
 		if (!this.host.settings.catchUpMissedDays) return;
 		const today = this.host.today(nowMs);
-		const missed = missedDays(this.host.progress.lastScheduledDay, today);
+		const missed = missedDays(this.host.progress.lastScheduledDay, today).filter(day => day !== this.host.progress.firstPreviewDay);
 		if (!missed.length) return;
 		this.host.progress.lastScheduledDay = addDays(today, -1);
 		await this.host.saveStore();
@@ -60,7 +60,7 @@ export class Scheduler {
 		// The first-run preview may close during the save. Never queue an automatic retry behind it.
 		const firstPreview = this.host.firstPreviewOpen?.(today);
 		await this.host.saveStore();
-		if (firstPreview || this.host.firstPreviewOpen?.(today)) return;
+		if (firstPreview || this.host.firstPreviewOpen?.(today) || this.host.progress.firstPreviewDay === today) return;
 		// Written from a preview since the run time (before this minute's check came round): that write stands.
 		const dueAt = nowMs - (now - due) * 60_000 - (nowMs % 60_000);
 		if (this.host.writtenInPreview?.(today, dueAt)) return;
@@ -90,7 +90,9 @@ export class Scheduler {
 		if (!pending) return;
 		// Its preview is still open: wait quietly, without a notice every minute.
 		if (this.host.previewOpen?.(pending.day)) return;
-		if (!this.host.writtenInPreview?.(pending.day, pending.since) && (await this.host.writeDays([pending.day])).includes(pending.day)) return;
+		if (pending.day !== this.host.progress.firstPreviewDay
+			&& !this.host.writtenInPreview?.(pending.day, pending.since)
+			&& (await this.host.writeDays([pending.day])).includes(pending.day)) return;
 		if (this.host.progress.retry !== pending) return;
 		this.host.progress.retry = undefined;
 		await this.host.saveStore();
