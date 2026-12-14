@@ -134,3 +134,10 @@ Copy the folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` f
 Enable **Settings → General → Command line interface** in Obsidian Desktop.
 
 </details>
+
+<details>
+<summary><b>Something not working?</b></summary>
+
+Something not working? Check the [FAQ](#faq) first. If the answer is not there, press **Report a problem** at the bottom of **Settings → Said Today**. It opens a GitHub issue form with the plugin, Obsidian and system versions filled in; add the steps that make it happen. Do not paste your real conversations: a made-up message, or a screenshot with the text covered, is enough.
+
+</details>
