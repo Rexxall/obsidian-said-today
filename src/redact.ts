@@ -40,9 +40,14 @@ export function luhn(digits: string): boolean {
 /** Words that name a password outright; the short ones below only count before ":" or "=" or a value with a digit. */
 const PASSWORD_WORDS = 'password|passwd|passcode|pwd|密码|口令|激活码|验证码|パスワード|暗証番号';
 const SHORT_PASSWORD_WORDS = 'pass|pw|pin';
-/** The value ends at a space, at closing punctuation, or at a comma or full stop followed by a space. */
-// As 0.3.0 had it: everything up to a space or a closing quote or bracket, trailing punctuation included.
-const SECRET_VALUE = `[^\\s'"，。、；：！？）]{4,}`;
+/**
+ * The value runs up to a space or a closing quote or bracket, as in 0.3.0. A comma or semicolon followed by a space
+ * ends the sentence's clause, not the password ("password is Sunny-Trail-42, add it"); one with no space after it,
+ * as in "a,b,c,d1" or at the very end of the text, stays part of the value.
+ */
+const SECRET_VALUE = `(?:[^\\s'"，。、；：！？）,;]|[,;](?!\\s)){4,}`;
+/** Rules whose value is SECRET_VALUE, here and in 0.3.0 and 0.4.0. */
+const PASSWORD_RULES = new Set(['password', 'password-short', 'password-bare']);
 
 const KEY = '[key removed]';
 
@@ -119,7 +124,7 @@ function expand(replacement: string, match: RegExpMatchArray, from: number, capt
 /** Applies the rules left to right; replaced text is never scanned again, so markers cannot be re-redacted. */
 /** One match, in positions of the original text: `start`..`secret` is kept as it was (a label such as "password="),
  *  `secret`..`end` is taken out and `mask` put in its place. */
-interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean; captures?: Array<[number, number]> }
+interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean; captures?: Array<[number, number]>; rule?: string }
 
 /** Every match of the rules, applied one after another as before: a rule never looks inside an earlier match. */
 function matchSpans(text: string, rules: RedactionRule[]): Span[] {
@@ -145,7 +150,7 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 				const label = rule.replacement.startsWith('$1') && m[1] && m[1].length < m[0].length
 					&& (m.indices ? m.indices[1][0] === at : m[0].startsWith(m[1])) ? m[1] : '';
 				const mask = expand(label ? rule.replacement.slice(2) : rule.replacement, m, from, captures);
-				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask, custom, captures });
+				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask, custom, captures, rule: rule.id });
 				last = at + m[0].length;
 			}
 			if (last < part.length) next.push([from + last, to]);
@@ -189,6 +194,14 @@ function closesLink(text: string, i: number): boolean {
 }
 
 /**
+ * The comma or semicolon that ends a password value of 0.3.0 at `k` (an index of `text`) and is followed by a space.
+ * 0.3.0 took it with the password; 0.4.0 and today read it as the sentence's own punctuation and leave it.
+ */
+function clausePunctuation(text: string, s: Span, last: number, k: number): boolean {
+	return !!s.rule && PASSWORD_RULES.has(s.rule) && k === last && /[,;]/.test(text[k]) && /\s/.test(text[k + 1] ?? '');
+}
+
+/**
  * What to take out of `text`. With the built-in rules on, nothing is taken out less than 0.3.0 or 0.4.0 took out:
  * the characters their rules would have removed are removed too; only a closing bracket that ends a Markdown link
  * is left to the link. Each stretch of removed characters gets one placeholder.
@@ -201,7 +214,7 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 	const guarded = new Uint8Array(text.length);
 	for (const s of spans) { removed.fill(1, s.secret, s.end); if (!s.custom) guarded.fill(1, s.secret, s.end); }
 	for (const floor of [matchSpans(text, RULES_030), matchSpans(text, RULES_040)]) {
-		for (const s of floor) for (let k = s.secret; k < s.end; k++) if (!closesLink(text, k)) removed[k] = guarded[k] = 1;
+		for (const s of floor) for (let k = s.secret; k < s.end; k++) if (!closesLink(text, k) && !clausePunctuation(text, s, s.end - 1, k)) removed[k] = guarded[k] = 1;
 	}
 	// The text flattened as 0.3.0 and 0.4.0 flattened the assistant's line (Markdown marks and underscores, each run
 	// one space) is checked with the built-in and earlier rules too, so snake_case or doubled marks hide nothing.
@@ -217,7 +230,7 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 					removed.fill(1, secret, end);
 					continue;
 				}
-				for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o)) removed[o] = guarded[o] = 1;
+				for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o) && !clausePunctuation(text, s, flat.from[s.end - 1], o)) removed[o] = guarded[o] = 1;
 			}
 		}
 	}

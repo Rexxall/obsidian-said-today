@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = await mkdtemp(path.join(tmpdir(), 'said-today-tests-'));
-const testNames = ['clean', 'highlights', 'redact', 'redact-floor', 'days', 'dedupe', 'claude', 'codex', 'chatgpt', 'render', 'collect', 'scheduler', 'dailyNote', 'startup', 'feedback', 'sample', 'secrets'];
+const testNames = ['clean', 'highlights', 'redact', 'redact-floor', 'days', 'dedupe', 'claude', 'codex', 'chatgpt', 'render', 'collect', 'scheduler', 'dailyNote', 'startup', 'feedback', 'sample', 'secrets', 'settings'];
 
 try {
 	await build({

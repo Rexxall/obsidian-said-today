@@ -179,7 +179,9 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		const settings = this.plugin.settings;
 		if (key.endsWith('.enabled') && value === true && settings.consentVersion < CONSENT_VERSION) {
-			new ConsentModal(this.plugin, key.split('.')[0] as SourceId, () => this.update()).open();
+			new ConsentModal(this.plugin, key.split('.')[0] as SourceId, () => undefined).open();
+			// The switch has moved already; it shows off again until the folder page is saved, which redraws the tab.
+			this.update();
 			return;
 		}
 		if (key === 'runTime') {
@@ -240,18 +242,21 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 		// Only said when the folder was actually looked into; a source that is off is not read at all.
 		if (s.chatgpt.account && !accountOptions[s.chatgpt.account] && allowed('chatgpt')) accountOptions[s.chatgpt.account] = t(`${s.chatgpt.account} (not in the folder now)`, `${s.chatgpt.account}（当前文件夹里没有这个账号）`, `${s.chatgpt.account}（現在フォルダ内にありません）`);
 		const invalid = parseCustomRules(s.customRedactions).invalid;
-		const daily = dailyNoteConfig(this.app);
-		const dailyDesc = daily.enabled
-			? t(
-				`Folder "${daily.folder || '/'}", file names "${daily.format}"${daily.template ? `, template "${daily.template}"` : ', no template'}. Change these in Settings → Daily notes.`,
-				`文件夹“${daily.folder || '/'}”，文件名格式“${daily.format}”，${daily.template ? `模板“${daily.template}”` : '无模板'}。可在“设置 → 日记”中修改。`,
-				`フォルダ「${daily.folder || '/'}」、ファイル名の形式「${daily.format}」、${daily.template ? `テンプレート「${daily.template}」` : 'テンプレートなし'}。「設定 → デイリーノート」で変更できます。`,
-			)
-			: t(
-				'The Daily notes core plugin is off; notes are created as YYYY-MM-DD.md in the vault root until it is turned on.',
-				'核心插件“日记”已关闭。开启前，日记会以 YYYY-MM-DD.md 命名，放在库的根目录。',
-				'コアプラグイン「デイリーノート」はオフです。有効にするまでは、保管庫の直下に YYYY-MM-DD.md の形式でノートを作成します。',
-			);
+		// Read again each time the row is drawn: the Daily notes settings can change while this tab is cached.
+		const dailyDesc = () => {
+			const daily = dailyNoteConfig(this.app);
+			return daily.enabled
+				? t(
+					`Folder "${daily.folder || '/'}", file names "${daily.format}"${daily.template ? `, template "${daily.template}"` : ', no template'}. Change these in Settings → Daily notes.`,
+					`文件夹“${daily.folder || '/'}”，文件名格式“${daily.format}”，${daily.template ? `模板“${daily.template}”` : '无模板'}。可在“设置 → 日记”中修改。`,
+					`フォルダ「${daily.folder || '/'}」、ファイル名の形式「${daily.format}」、${daily.template ? `テンプレート「${daily.template}」` : 'テンプレートなし'}。「設定 → デイリーノート」で変更できます。`,
+				)
+				: t(
+					'The Daily notes core plugin is off; notes are created as YYYY-MM-DD.md in the vault root until it is turned on.',
+					'核心插件“日记”已关闭。开启前，日记会以 YYYY-MM-DD.md 命名，放在库的根目录。',
+					'コアプラグイン「デイリーノート」はオフです。有効にするまでは、保管庫の直下に YYYY-MM-DD.md の形式でノートを作成します。',
+				);
+		};
 
 		return [
 			{
@@ -286,7 +291,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					{
 						name: t('ChatGPT export folder', 'ChatGPT 导出文件夹', 'ChatGPT のエクスポートフォルダ'),
 						desc: SOURCE_REASON.chatgpt,
-						control: { type: 'text', key: 'chatgpt.path', placeholder: '~/Downloads/ChatGPT exports' },
+						control: { type: 'text', key: 'chatgpt.path', placeholder: '~/Downloads' },
 					},
 					{
 						name: t('ChatGPT account', 'ChatGPT 账号', 'ChatGPT のアカウント'),
@@ -300,7 +305,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					{
 						name: t('Folders read outside the vault', '读取库外的文件夹', '保管庫の外で読み取るフォルダ'),
 						desc: t('Read-only, on this computer. Nothing is sent anywhere.', '只读本机文件，数据不会外发。', 'この端末での読み取り専用です。データを外部に送信することはありません。'),
-						render: (setting: Setting) => { setting.addButton(b => b.setButtonText(t('Review', '查看', '確認')).onClick(() => new ConsentModal(this.plugin, null, () => this.update()).open())); },
+						render: (setting: Setting) => { setting.addButton(b => b.setButtonText(t('Review', '查看', '確認')).onClick(() => new ConsentModal(this.plugin, null, () => undefined).open())); },
 					},
 				],
 			},
@@ -361,7 +366,8 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 				items: [
 					{
 						name: t('Where notes go', '日记保存位置', 'ノートの保存先'),
-						desc: dailyDesc,
+						desc: dailyDesc(),
+						render: (setting: Setting) => { setting.setDesc(dailyDesc()); },
 					},
 					{
 						name: t('Write under heading', '写入哪个标题下', '書き込み先の見出し'),

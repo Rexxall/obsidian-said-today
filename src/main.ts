@@ -52,6 +52,8 @@ export default class SaidTodayPlugin extends Plugin {
 	/** Kept through the first preview so a cancelled preview can be opened again. */
 	private firstRunIcon: HTMLElement | null = null;
 	private choosingSource = false;
+	/** Redrawn whenever the folder page saves, wherever that page was opened from. */
+	settingTab: SaidTodaySettingTab | null = null;
 
 	previewOpen(day: string): boolean {
 		return this.previewing.has(day);
@@ -73,7 +75,8 @@ export default class SaidTodayPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadStore();
-		this.addSettingTab(new SaidTodaySettingTab(this));
+		this.settingTab = new SaidTodaySettingTab(this);
+		this.addSettingTab(this.settingTab);
 		this.addCommand({ id: 'write-today', name: t('Write today', '写入今天的日记', '今日のデイリーノートに書き込む'), callback: () => void this.writeDays([this.today()]) });
 		this.addCommand({ id: 'write-day', name: t('Write a chosen day', '选择日期写入日记', '日付を選んで書き込む'), callback: () => new DateModal(this.app, addDays(this.today(), -1), day => void this.writeDays([day])).open() });
 		this.addCommand({ id: 'sample-preview', name: t('See a sample preview', '预览示例', 'サンプルをプレビュー'), callback: () => void this.showSample() });

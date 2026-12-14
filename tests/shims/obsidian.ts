@@ -20,6 +20,8 @@ export class Setting {
 	setClass(): this { return this; }
 	addButton(): this { return this; }
 	addToggle(): this { return this; }
+	desc: unknown = '';
+	setDesc(desc: unknown): this { this.desc = desc; return this; }
 }
 export class Modal {
 	app: unknown;
@@ -32,7 +34,10 @@ export class Modal {
 }
 export class PluginSettingTab {
 	containerEl = { addClass(): void { /* no DOM */ } };
+	/** How many times the tab was asked to redraw. */
+	updates = 0;
 	constructor(public app: unknown, public plugin: unknown) {}
+	update(): void { this.updates++; }
 }
 /** The shape `Plugin` offers to `onload`; what each call received is kept for the tests to inspect. */
 export class Plugin {

@@ -43,8 +43,8 @@ test('card numbers pass a checksum; phones with a country code; passwords in mor
 	assert.ok(luhn('4111111111111111') && !luhn('4111111111111112') && !luhn('0000000000000000'));
 	assert.equal(run('call +81 90-1234-5678 or (03) 1234-5678').text, 'call [phone removed] or [phone removed]');
 	assert.equal(run('mobile 09012345678').text, 'mobile [phone removed]');
-	// As in 0.3.0, a comma right after the value goes with it.
-	assert.equal(run('password: tomato-2026, check it').text, 'password: [removed] check it');
+	// A comma and a space after the value belong to the sentence (as in 0.4.0); the value itself is hidden whole.
+	assert.equal(run('password: tomato-2026, check it').text, 'password: [removed], check it');
 	assert.equal(run('pw is hunter2 ok').text, 'pw is [removed] ok');
 	assert.equal(run('login admin / pass tomato2026').text, 'login admin / pass [removed]');
 	assert.equal(run('パスワードは abc-999 です').text, 'パスワードは [removed] です');
@@ -144,4 +144,18 @@ test('a protected label leaves a safe custom marker intact', () => {
 	]).text;
 	assert.equal(mask('$1[tag]'), '?token=[tag]');
 	assert.equal(mask('$1[tag]$1'), '?token=[removed]');
+});
+
+test('a comma or semicolon followed by a space ends a password; inside the value, or at the very end, it stays hidden', () => {
+	assert.equal(run('The cabin wifi password is Sunny-Trail-42, add it to the list').text, 'The cabin wifi password is [removed], add it to the list');
+	assert.equal(run('password: abcd1234; then the door code').text, 'password: [removed]; then the door code');
+	assert.equal(run('pw: tomato99, please').text, 'pw: [removed], please');
+	assert.equal(run('pass tomato2026, then').text, 'pass [removed], then');
+	// Not followed by a space: part of the password, hidden whole.
+	assert.equal(run('password: a,b,c,d1 next').text, 'password: [removed] next');
+	assert.equal(run('password=Kiwi,2026;x ok').text, 'password=[removed] ok');
+	assert.equal(run('password: abcd1234,').text, 'password: [removed]');
+	assert.equal(run('password: abcd,;  x').text, 'password: [removed];  x');
+	// Only the last mark before the space is left: 0.3.0 and 0.4.0 hid everything before it too.
+	assert.equal(run('password: Kiwi2026,, next').text, 'password: [removed], next');
 });

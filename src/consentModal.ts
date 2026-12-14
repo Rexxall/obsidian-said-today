@@ -37,13 +37,18 @@ export class ConsentModal extends Modal {
 		new Setting(contentEl).setClass('said-today-footer')
 			.addButton(b => b.setButtonText(t('See a sample', '查看示例', 'サンプルを見る')).setClass('said-today-sample').onClick(() => void this.plugin.showSample()))
 			.addButton(b => b.setButtonText(t('Cancel', '取消', 'キャンセル')).onClick(() => this.close()))
-			.addButton(b => b.setCta().setButtonText(t('Save', '保存', '保存')).onClick(async () => {
-				for (const id of SOURCE_IDS) settings[id].enabled = choice[id];
-				settings.consentVersion = CONSENT_VERSION;
-				await this.plugin.saveSettings();
-				this.saved = true;
-				this.close();
-			}));
+			.addButton(b => b.setCta().setButtonText(t('Save', '保存', '保存')).onClick(() => this.save(choice)));
+	}
+
+	/** Stores the switches and the consent, then redraws the settings tab, open or not, so it shows them. */
+	async save(choice: Record<SourceId, boolean>): Promise<void> {
+		const settings = this.plugin.settings;
+		for (const id of SOURCE_IDS) settings[id].enabled = choice[id];
+		settings.consentVersion = CONSENT_VERSION;
+		await this.plugin.saveSettings();
+		this.saved = true;
+		this.plugin.settingTab?.update();
+		this.close();
 	}
 
 	onClose(): void {
