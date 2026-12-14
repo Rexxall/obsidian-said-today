@@ -32,7 +32,10 @@ test('loading reads no files and schedules the catch-up only after the layout is
 	const disk = watchDisk();
 	const timers: Array<{ delay: number; fn: () => void }> = [];
 	const setTimeoutBefore = window.setTimeout;
-	(window as unknown as { setTimeout: unknown }).setTimeout = (fn: () => void, delay: number) => { timers.push({ delay, fn }); return 0; };
+	const cleared: number[] = [];
+	const clearTimeoutBefore = window.clearTimeout;
+	(window as unknown as { setTimeout: unknown }).setTimeout = (fn: () => void, delay: number) => { timers.push({ delay, fn }); return 41; };
+	(window as unknown as { clearTimeout: unknown }).clearTimeout = (id: number) => { cleared.push(id); };
 	try {
 		const { app, layoutReady } = fakeApp();
 		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
@@ -48,11 +51,14 @@ test('loading reads no files and schedules the catch-up only after the layout is
 		assert.equal(disk.calls(), 0, 'the layout-ready hook itself reads nothing');
 		assert.equal(timers.length, 1);
 		assert.ok(timers[0].delay >= STARTUP_DELAY_MS, 'the catch-up waits for the window to settle');
+		plugin.cleanups.forEach(cb => cb());
+		assert.deepEqual(cleared, [41], 'turning the plugin off before the catch-up cancels it');
 		assert.ok(ms < 200, `onload took ${ms.toFixed(1)} ms in Node`);
 		probeClaude(process.env.FIXTURES as string);
 		assert.ok(disk.calls() > 0, 'the disk watcher does see real reads');
 	} finally {
 		(window as unknown as { setTimeout: unknown }).setTimeout = setTimeoutBefore;
+		(window as unknown as { clearTimeout: unknown }).clearTimeout = clearTimeoutBefore;
 		disk.restore();
 	}
 });

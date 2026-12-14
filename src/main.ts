@@ -91,7 +91,9 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
 		this.app.workspace.onLayoutReady(() => {
-			window.setTimeout(() => void this.scheduler.start().then(() => this.scheduler.check()), STARTUP_DELAY_MS);
+			// Cleared on unload, so a plugin turned off in the first seconds reads and writes nothing afterwards.
+			const timer = window.setTimeout(() => void this.scheduler.start().then(() => this.scheduler.check()), STARTUP_DELAY_MS);
+			this.register(() => window.clearTimeout(timer));
 		});
 	}
 

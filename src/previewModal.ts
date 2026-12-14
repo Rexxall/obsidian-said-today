@@ -245,7 +245,7 @@ const PLACEHOLDERS = Array.from(new Set(BUILTIN_RULES.map(r => r.replacement.rep
 function markReplaced(root: HTMLElement, replaced: Set<string>): void {
 	const needles = Array.from(replaced).filter(Boolean).sort((a, b) => b.length - a.length);
 	if (!needles.length) return;
-	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	const nodes: Text[] = [];
 	for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
 	for (const node of nodes) {

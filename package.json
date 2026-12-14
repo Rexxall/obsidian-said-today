@@ -20,7 +20,7 @@
 		"@types/node": "^16.18.126",
 		"esbuild": "0.17.3",
 		"eslint": "9.39.5",
-		"eslint-plugin-obsidianmd": "0.4.2",
+		"eslint-plugin-obsidianmd": "0.6.0",
 		"globals": "17.13.0",
 		"obsidian": "^1.14.4",
 		"stylelint": "17.16.0",
