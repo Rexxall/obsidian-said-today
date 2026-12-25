@@ -76,7 +76,7 @@ export function parseChatgptConversations(data: unknown, ctx: ParseContext, seen
 			const anyImage = cleaned.hasImage || hasImage;
 			if (!cleaned.text && !anyImage) continue;
 			const body = anyImage ? `${cleaned.text} ${IMAGE_NOTE}`.trim() : cleaned.text;
-			utterances.push({ source: 'chatgpt', at, day, time: clockTime(at, ctx.zone), sessionId, sessionTitle: title, text: body, context: assistantContext(previousAssistant(mapping, node)), hasImage: anyImage });
+			utterances.push({ source: 'chatgpt', at, day, time: clockTime(at, ctx.zone), sessionId, sessionTitle: title, text: body, context: assistantContext(previousAssistant(mapping, node)), hasImage: anyImage, cut: cleaned.cut });
 		}
 	}
 	return { utterances, daysInFile };

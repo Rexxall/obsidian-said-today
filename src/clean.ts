@@ -26,9 +26,19 @@ export const PASTED_NOTE = '[pasted material]';
 export const IMAGE_NOTE = '[image]';
 const QUOTED_CHATGPT = '[quoted a ChatGPT conversation]';
 
+/** A long message shortened for the note. Redaction needs what follows the cut as well: half a secret may match no rule. */
+export interface Cut {
+	/** The part kept, without the note that says it was cut. */
+	kept: string;
+	/** The message up to CUT_MARGIN past the cut. */
+	full: string;
+}
+const CUT_MARGIN = 4_000;
+
 export interface Cleaned {
 	text: string;
 	hasImage: boolean;
+	cut?: Cut;
 }
 
 function count(haystack: string, needle: string): number {
@@ -72,9 +82,14 @@ export function cleanUserText(raw: string, extraSkipPrefixes: string[] = []): Cl
 
 	// Long and shaped like a document (headings, code fences, tables): pasted, not typed. Keep the opening.
 	const looksLikeDocument = count(s, '\n#') >= 3 || count(s, '```') >= 2 || count(s, '\n|') >= 4;
-	if (s.length > 1200 && (looksLikeDocument || pasted)) s = `${s.slice(0, 400).trimEnd()}… [long pasted material cut]`;
-	else if (s.length > 2500) s = `${s.slice(0, 1500).trimEnd()}… [cut]`;
+	if (s.length > 1200 && (looksLikeDocument || pasted)) return cutTo(s, 400, '… [long pasted material cut]', hasImage);
+	if (s.length > 2500) return cutTo(s, 1500, '… [cut]', hasImage);
 	return { text: s, hasImage };
+}
+
+function cutTo(s: string, max: number, note: string, hasImage: boolean): Cleaned {
+	const kept = s.slice(0, max).trimEnd();
+	return { text: kept + note, hasImage, cut: { kept, full: s.slice(0, max + CUT_MARGIN) } };
 }
 
 /** The tail of what the assistant said last, flattened to one line. */

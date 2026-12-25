@@ -50,11 +50,16 @@ const SECRET_VALUE = `(?=[^\\s'"，。、；：！？）]{4})(?:[^\\s'"，。、
 /** Rules whose value is SECRET_VALUE, here and in 0.3.0 and 0.4.0. */
 const PASSWORD_RULES = new Set(['password', 'password-short', 'password-bare']);
 
+/** A line of a private key: base64, or one of the few header lines a block may start with. */
+const KEY_LINE = '(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\\n／\\\\]*|[A-Za-z0-9+/=]{20,}|(?=[A-Za-z0-9+/=]*[\\d+/=])[A-Za-z0-9+/=]{4,})';
+/** A private key block. When its last line is missing (cut off, or only the top was pasted): the first line and the lines of key after it. */
+const PRIVATE_KEY = `-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:[\\s／>|*]|\\\\[nr])+${KEY_LINE})*)`;
+
 const KEY = '[key removed]';
 
 /** Built-in rules, applied in this order. Each runs only on text no earlier rule has already replaced. */
 export const BUILTIN_RULES: RedactionRule[] = [
-	{ id: 'private-key', label: 'Private key block', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, replacement: '[private key removed]' },
+	{ id: 'private-key', label: 'Private key block', pattern: new RegExp(PRIVATE_KEY, 'g'), replacement: '[private key removed]' },
 	{ id: 'jwt', label: 'JSON web token', pattern: /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, replacement: '[token removed]' },
 	{ id: 'anthropic', label: 'Anthropic key', pattern: /(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}/g, replacement: KEY },
 	{ id: 'openai', label: 'OpenAI key', pattern: /(?<![A-Za-z0-9])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/g, replacement: KEY },
@@ -110,6 +115,8 @@ export interface Redacted {
 	/** [start, end) ranges in `text` that were replaced. */
 	marks: Array<[number, number]>;
 	count: number;
+	/** Where a position of the original text ends up in `text`; one inside a replaced part moves past its placeholder. */
+	after: (index: number) => number;
 }
 
 
@@ -279,5 +286,13 @@ export function redact(text: string, rules: RedactionRule[], assistant = false):
 		at = s.end;
 	}
 	out += text.slice(at);
-	return { text: out, marks, count: spans.length };
+	const after = (index: number) => {
+		let shift = 0;
+		for (let i = 0; i < spans.length && spans[i].secret < index; i++) {
+			if (index < spans[i].end) return marks[i][1];
+			shift = marks[i][1] - spans[i].end;
+		}
+		return index + shift;
+	};
+	return { text: out, marks, count: spans.length, after };
 }

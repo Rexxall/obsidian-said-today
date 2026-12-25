@@ -37,9 +37,18 @@ export function activeRules(settings: Pick<CollectSettings, 'redact' | 'customRe
 	return [...BUILTIN_RULES, ...parseCustomRules(settings.customRedactions).rules];
 }
 
+/** Your words on one line, redacted. A long message is redacted before it is shortened, so the cut never leaves half a secret. */
+function redactWords(u: Utterance, rules: RedactionRule[]): { text: string; marks: Array<[number, number]>; count: number } {
+	if (!u.cut) return redact(oneLine(u.text), rules);
+	const full = redact(oneLine(u.cut.full), rules);
+	const end = full.after(oneLine(u.cut.kept).length);
+	const marks = full.marks.filter(([start]) => start < end);
+	return { text: full.text.slice(0, end) + u.text.slice(u.cut.kept.length), marks, count: marks.length };
+}
+
 /** Redacts first, so a secret cut in half by the length limit cannot slip through, then clips the marks to the kept part. */
 export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number, zone = 'UTC'): Entry {
-	const full = redact(oneLine(u.text), rules);
+	const full = redactWords(u, rules);
 	let kept = full.text.length;
 	if (maxChars > 0 && Array.from(full.text).length > maxChars) {
 		kept = limitLength(full.text, maxChars).length - 1;

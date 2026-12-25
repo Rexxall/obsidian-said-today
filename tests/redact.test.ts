@@ -108,7 +108,7 @@ test('links keep their own closing bracket, nested or not; a custom rule never l
 // Review round 5 (Gemini).
 test('custom rules whose first group is not at the start, or that remove nothing, replace the whole match as before', () => {
 	const rules = (line: string) => [...BUILTIN_RULES, ...parseCustomRules([line]).rules];
-	assert.equal(redact('use sk_live_1234567890abcdef (prod billing)', rules('sk_live_\\w+ \\(([^)]+)\\) => $1 [key]')).text, 'use prod billing [key]');
+	assert.equal(redact('use acme_live_1234567890abcdef (prod billing)', rules('acme_live_\\w+ \\(([^)]+)\\) => $1 [key]')).text, 'use prod billing [key]');
 	assert.equal(redact('ticket INTERNAL-998877 (project alpha)', rules('INTERNAL-\\d+ \\(([^)]+)\\) => $1 [redacted]')).text, 'ticket project alpha [redacted]');
 	assert.equal(redact('say foo now', rules('(foo) => $1[tag]')).text, 'say foo[tag] now');
 	assert.equal(run('see (postgres://u:p@host/db) ok').text, 'see ([connection string removed] ok', 'the placeholder still says what was there');
@@ -171,4 +171,16 @@ test('a built-in password match never cuts a custom rule short', () => {
 	for (const value of ['7x9', 'Sunny42']) {
 		assert.ok(!redact(`password=${value}; recovery=Blue42981`, rules).text.includes('Blue42981'));
 	}
+});
+
+test('a private key block without its last line is taken out too, and the words after it stay', () => {
+	const line = 'MADEUPKEYLINE0Ab9'.padEnd(64, 'Ab9');
+	const half = `-----BEGIN RSA PRIVATE KEY-----\n${line}\n${line}\n${line.slice(0, 23)}`;
+	assert.equal(run(`use this\n${half}`).text, 'use this\n[private key removed]');
+	assert.equal(run(`${half}\nplease store it`).text, '[private key removed]\nplease store it');
+	assert.equal(run(`${half.replace(/\n/g, ' ／ ')} ／ please store it`).text, '[private key removed] ／ please store it');
+	assert.equal(run(`"key": "${half.replace(/\n/g, '\\n')}"`).text, '"key": "[private key removed]"');
+	assert.equal(run(`-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B2C3D\n\n${line}`).text, '[private key removed]');
+	assert.equal(run(`-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n${line}\n=Ab9x\n-----END PGP PRIVATE KEY BLOCK-----\nok`).text, '[private key removed]\nok');
+	assert.equal(run('What does -----BEGIN PRIVATE KEY----- mean in this file?').text, 'What does [private key removed] mean in this file?');
 });

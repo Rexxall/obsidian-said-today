@@ -101,7 +101,7 @@ export class CodexParser {
 		const cleaned = cleanUserText(joinText(rec.payload.content, 'input_text'), this.ctx.skipPrefixes);
 		if (!cleaned.text && !cleaned.hasImage) return true;
 		const body = cleaned.hasImage ? `${cleaned.text} ${IMAGE_NOTE}`.trim() : cleaned.text;
-		this.utterances.push({ source: 'codex', at, day, time: clockTime(at, this.ctx.zone), sessionId: this.sessionId, sessionTitle: this.title, text: body, context: assistantContext(this.assistantText()), hasImage: cleaned.hasImage });
+		this.utterances.push({ source: 'codex', at, day, time: clockTime(at, this.ctx.zone), sessionId: this.sessionId, sessionTitle: this.title, text: body, context: assistantContext(this.assistantText()), hasImage: cleaned.hasImage, cut: cleaned.cut });
 		return true;
 	}
 

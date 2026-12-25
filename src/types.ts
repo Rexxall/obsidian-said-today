@@ -1,3 +1,5 @@
+import { Cut } from './clean';
+
 export type SourceId = 'claude' | 'codex' | 'chatgpt';
 
 export const SOURCE_IDS: SourceId[] = ['claude', 'codex', 'chatgpt'];
@@ -23,6 +25,8 @@ export interface Utterance {
 	/** What the assistant had just said before this, already shortened. */
 	context: string;
 	hasImage: boolean;
+	/** Set when `text` is only the start of a longer message. */
+	cut?: Cut;
 }
 
 export type SourceStatus = 'ok' | 'off' | 'missing' | 'empty' | 'error' | 'no-account';

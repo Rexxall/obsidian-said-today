@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
-import { assistantContext } from '../src/clean';
-import { CollectSettings, buildDrafts, collectDays } from '../src/collect';
+import { assistantContext, cleanUserText, oneLine } from '../src/clean';
+import { CollectSettings, activeRules, buildDrafts, collectDays, toEntry } from '../src/collect';
 import { Utterance } from '../src/types';
 
 const fixtures = process.env.FIXTURES as string;
@@ -157,4 +157,25 @@ test('assistant captures cannot restore a custom secret from the other spelling'
 		const [draft] = buildDrafts(['2026-03-10'], [u({ context })], [], settings({ customRedactions }));
 		assert.equal(draft.entries[0].contextShown, '[removed]code [ticket]');
 	}
+});
+
+test('a long message is redacted before it is cut, so half a private key or password never reaches the note', () => {
+	const line = 'MADEUPKEYLINE0Ab9'.padEnd(64, 'Ab9');
+	const key = `-----BEGIN RSA PRIVATE KEY-----\n${`${line}\n`.repeat(50)}-----END RSA PRIVATE KEY-----`;
+	const shown = (raw: string, maxChars = 0) => {
+		const cleaned = cleanUserText(raw);
+		return toEntry({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: '', context: '', ...cleaned }, activeRules({ redact: true, customRedactions: [] }), maxChars);
+	};
+	const typed = shown(`use this\n${key}\nthanks`);
+	assert.equal(typed.shown, 'use this ／ [private key removed]… [cut]');
+	assert.equal(typed.redactions, 1);
+	assert.deepEqual(typed.marks.map(([a, b]) => typed.shown.slice(a, b)), ['[private key removed]']);
+	assert.ok(!/MADEUP/.test(shown(`# a\n# b\n# c\n# d\n${key}`).shown), 'pasted document');
+	// The cut falls inside the value of a password: its first letters alone are too short for the rule.
+	const split = shown(`${'x '.repeat(744)}password: correct-horse-battery-staple${' y'.repeat(700)}`);
+	assert.ok(split.shown.endsWith('password: [removed]… [cut]'), split.shown.slice(-60));
+	// Without a secret the cut is where it was.
+	const plain = 'word\n'.repeat(700);
+	assert.equal(shown(plain).shown, `${oneLine(plain.slice(0, 1500).trimEnd())}… [cut]`);
+	assert.equal(shown(plain, 40).shown, `${oneLine(plain).slice(0, 40).trimEnd()}…`);
 });
