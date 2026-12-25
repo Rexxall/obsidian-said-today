@@ -8,7 +8,7 @@ import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal, PreviewOptions } from './previewModal';
 import { RenderOptions, applyBlock, extractBlock, fingerprint, isEmptyBlock, renderBlock, resolveQuotes, unread } from './render';
 import { sampleDrafts } from './sample';
-import { Scheduler, awaitingPreview } from './scheduler';
+import { MAX_CATCH_UP_DAYS, OpenDay, Scheduler, awaitingPreview } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings, migrateSettings } from './settings';
 import { FileCache, FileRecord } from './sources/cache';
 import { DayDraft } from './types';
@@ -26,6 +26,10 @@ export interface Progress {
 	firstPreviewDay?: string;
 	/** Only present when more than one day is waiting for confirmation. */
 	earlierPreviewDays?: string[];
+	/** The last day that ran, until what was said after the run has been added. */
+	open?: OpenDay;
+	/** Days the schedule collected that wait in the status bar for you to open their preview. */
+	ready?: string[];
 }
 
 interface Store {
@@ -53,6 +57,8 @@ export default class SaidTodayPlugin extends Plugin {
 	private previewWrites = new Map<string, number>();
 	/** Kept through the first preview so a cancelled preview can be opened again. */
 	private firstRunIcon: HTMLElement | null = null;
+	/** Shown only while days wait for a preview. */
+	private statusBar: HTMLElement | null = null;
 	private choosingSource = false;
 	/** The source dialog saved this day before its first read, so a failed read can undo just that hold. */
 	private firstReadDay?: string;
@@ -96,6 +102,7 @@ export default class SaidTodayPlugin extends Plugin {
 				}).open();
 			});
 		}
+		this.showReady();
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
 		let unloaded = false;
 		this.register(() => { unloaded = true; });
@@ -128,10 +135,54 @@ export default class SaidTodayPlugin extends Plugin {
 		};
 		if (typeof p?.firstPreviewDay === 'string') this.progress.firstPreviewDay = p.firstPreviewDay;
 		if (Array.isArray(p?.earlierPreviewDays)) this.progress.earlierPreviewDays = p.earlierPreviewDays.filter(day => typeof day === 'string');
+		if (p?.open && typeof p.open.day === 'string' && typeof p.open.since === 'number') this.progress.open = p.open;
+		if (Array.isArray(p?.ready)) this.progress.ready = p.ready.filter(day => typeof day === 'string');
 		if (migrateSettings(this.settings, raw)) await this.saveStore();
 	}
 
+	/** The quiet way to say that days are waiting for their preview: a line in the status bar, there until you act on it. */
+	private showReady(): void {
+		const p = this.progress;
+		const oldest = addDays(this.today(), -MAX_CATCH_UP_DAYS);
+		const days = p.ready?.filter(day => day >= oldest) ?? [];
+		if (days.length) p.ready = days;
+		else delete p.ready;
+		if (!days.length) {
+			this.statusBar?.remove();
+			this.statusBar = null;
+			return;
+		}
+		if (!this.statusBar) {
+			this.statusBar = this.addStatusBarItem();
+			this.statusBar.addClass('mod-clickable');
+			this.statusBar.setAttribute('aria-label', t('Open the preview', '打开预览', 'プレビューを開く'));
+			this.statusBar.setAttribute('data-tooltip-position', 'top');
+			this.statusBar.addEventListener('click', () => void this.writeDays([...this.progress.ready ?? []], false, 'statusBar'));
+		}
+		this.statusBar.setText(days.length === 1
+			? t(`Said Today: ${days[0]} to preview`, `Said Today：${days[0]} 待预览`, `Said Today：${days[0]} を確認`)
+			: t(`Said Today: ${days.length} days to preview`, `Said Today：${days.length} 天待预览`, `Said Today：${days.length} 日分を確認`));
+	}
+
+	private addReady(days: string[]): void {
+		this.progress.ready = Array.from(new Set([...this.progress.ready ?? [], ...days])).sort();
+	}
+
+	private dropReady(days: string[]): void {
+		if (this.progress.ready) this.progress.ready = this.progress.ready.filter(day => !days.includes(day));
+	}
+
+	/** The day has ended. A section you confirmed is offered again rather than rewritten: what you left out must stay out. */
+	async finishDay(open: OpenDay): Promise<void> {
+		if (this.progress.ready?.includes(open.day)) return;
+		const [draft] = await collectDays([open.day], this.settings, this.fileCache());
+		if ((draft.lastAt ?? 0) <= open.since) return;
+		if (open.asked) this.addReady([open.day]);
+		else await this.writeDays([open.day], false, 'schedule');
+	}
+
 	async saveStore(): Promise<void> {
+		this.showReady();
 		// A source turned on in the settings: the first-run icon has done its job.
 		if (this.firstRunIcon && this.hasSourceOn() && !awaitingPreview(this.progress, this.today())) {
 			this.firstRunIcon.remove?.();
@@ -180,14 +231,19 @@ export default class SaidTodayPlugin extends Plugin {
 		return { get: p => files[p], set: (p, record) => { files[p] = record; } };
 	}
 
-	/** Collects the days, previews them when that is on, and writes them into the daily notes. */
 	/**
 	 * Collects the days and writes them, through the preview when it is on (or `forcePreview`). Returns the days left
 	 * out because a preview of them is already open, so the scheduler can try them again once it closes.
+	 * The schedule opens nothing by itself: days that need you wait in the status bar, and a click there previews them.
 	 */
-	async writeDays(days: string[], forcePreview = false): Promise<string[]> {
+	async writeDays(days: string[], forcePreview = false, from?: 'schedule' | 'statusBar'): Promise<string[]> {
+		if (from === 'schedule' && (this.settings.previewBeforeWrite || this.settings.consentVersion < CONSENT_VERSION)) {
+			this.addReady(days.filter(d => !this.previewing.has(d)));
+			await this.saveStore();
+			return days.filter(d => this.previewing.has(d));
+		}
 		if (this.settings.consentVersion < CONSENT_VERSION) {
-			new ConsentModal(this, null, saved => { if (saved) void this.writeDays(days, forcePreview); }).open();
+			new ConsentModal(this, null, saved => { if (saved) void this.writeDays(days, forcePreview, from); }).open();
 			return [];
 		}
 		if (!this.hasSourceOn()) {
@@ -195,7 +251,7 @@ export default class SaidTodayPlugin extends Plugin {
 			return [];
 		}
 		// Decided once: turning the setting off while the logs are read must not leave days marked as in a preview.
-		const preview = forcePreview || this.settings.previewBeforeWrite;
+		const preview = forcePreview || from === 'statusBar' || this.settings.previewBeforeWrite;
 		const open = days.filter(d => this.previewing.has(d));
 		if (open.length) {
 			const dates = open.join(', ');
@@ -210,6 +266,7 @@ export default class SaidTodayPlugin extends Plugin {
 		const notice = new Notice(days.length === 1
 			? t(`Reading ${days[0]}…`, `正在读取 ${days[0]} 的记录…`, `${days[0]} の記録を読み込み中…`)
 			: t(`Reading ${days.length} days…`, `正在读取 ${days.length} 天的记录…`, `${days.length} 日分の記録を読み込み中…`), 0);
+		const readAt = Date.now();
 		let drafts: DayDraft[];
 		try {
 			drafts = await collectDays(days, this.settings, this.fileCache());
@@ -240,12 +297,14 @@ export default class SaidTodayPlugin extends Plugin {
 						this.releaseFirstPreview(day);
 					}
 					this.finishScheduledRun(done);
+					this.settle(done, readAt, true);
 					await this.saveStore();
 					confirmed = true;
 				}, onClose: () => {
 					release();
 					// A cancelled first-run preview must not be followed by an unattended write.
-					if (forcePreview && !confirmed && this.finishScheduledRun(days)) void this.saveStore();
+					const settled = !confirmed && this.declined(days);
+					if ((forcePreview && !confirmed && this.finishScheduledRun(days)) || settled) void this.saveStore();
 				} }).open();
 				return open;
 			}
@@ -264,7 +323,7 @@ export default class SaidTodayPlugin extends Plugin {
 			`${unreadable.join('、')} は書き込みませんでした。読み込めない対象があるため、既存のセクションをそのままにしました。`,
 		), 10000);
 		const kept = drafts.filter(d => !edited.includes(d.day) && !unreadable.includes(d.day));
-		if (kept.length) await this.writeDrafts(kept);
+		if (kept.length && this.settle(await this.writeDrafts(kept), readAt, false)) await this.saveStore();
 		return open;
 	}
 
@@ -277,6 +336,29 @@ export default class SaidTodayPlugin extends Plugin {
 		if (pending) this.progress.retry = undefined;
 		if (due) this.progress.lastScheduledDay = today;
 		return pending || due;
+	}
+
+	/** These days were written with everything said up to `readAt`. Returns whether that changed the progress. */
+	private settle(days: string[], readAt: number, asked: boolean): boolean {
+		const p = this.progress;
+		const today = this.today();
+		const waiting = !!p.ready?.some(day => days.includes(day));
+		this.dropReady(days);
+		// Its run may have been declined before; now that it is written, what comes later belongs in it too.
+		const day = p.open && days.includes(p.open.day) ? p.open.day : days.includes(today) && p.lastScheduledDay === today ? today : undefined;
+		if (day) p.open = { day, since: readAt, ...(asked || (p.open?.day === day && p.open.asked) ? { asked: true } : {}) };
+		return waiting || !!day;
+	}
+
+	/** A preview closed without writing: its days are not offered again. Returns whether that changed the progress. */
+	private declined(days: string[]): boolean {
+		const p = this.progress;
+		const offered = p.ready?.filter(day => days.includes(day)) ?? [];
+		this.dropReady(days);
+		// A run that found this preview open is still to come (`retry`), and a section written before keeps its later words.
+		const open = !!p.open && days.includes(p.open.day) && !p.open.asked && p.retry?.day !== p.open.day && (offered.includes(p.open.day) || this.settings.previewBeforeWrite);
+		if (open) delete p.open;
+		return !!offered.length || open;
 	}
 
 	/** The section now in each day's note, as a fingerprint; null where the note or the section does not exist. */

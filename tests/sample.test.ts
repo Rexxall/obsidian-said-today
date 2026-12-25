@@ -210,7 +210,7 @@ test('today written from a preview after the run time counts as the day\'s run, 
 	PreviewModal.prototype.open = function (this: PreviewModal) { opened.push(this); };
 	try {
 		const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
-		plugin.stored = { settings: { consentVersion: 1, runTime: '00:00', claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
+		plugin.stored = { settings: { consentVersion: 1, runTime: '04:00', claude: { enabled: true, path: path.join(process.env.FIXTURES as string, 'claude') } } };
 		await plugin.loadStore();
 		plugin.saveStore = () => Promise.resolve();
 		plugin.sectionsNow = () => Promise.resolve({});

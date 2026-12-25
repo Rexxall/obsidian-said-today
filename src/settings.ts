@@ -316,9 +316,9 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					{
 						name: t('Run at', '每天运行时间', '毎日の実行時刻'),
 						desc: t(
-							'Each day at this time, while Obsidian is open, the day is collected and previewed.',
-							'每天到这个时间，若 Obsidian 开着，就读取当天的记录并显示预览。',
-							'毎日この時刻に Obsidian が開いていれば、その日の記録を読み込み、プレビューを表示します。',
+							'Each day at this time, while Obsidian is open, the day is collected; with the preview on, it waits in the status bar until you click it. What you say later is added when the day ends.',
+							'每天到这个时间，若 Obsidian 开着，就收集当天的记录；开了预览时，在状态栏提示，点击后打开。之后说的话在这一天结束时补上。',
+							'毎日この時刻に Obsidian が開いていれば、その日の記録を集めます。プレビューがオンの場合はステータスバーに表示され、クリックすると開きます。その後の発言は一日の終わりに追加されます。',
 						),
 						control: { type: 'text', key: 'runTime', placeholder: DEFAULT_SETTINGS.runTime },
 					},

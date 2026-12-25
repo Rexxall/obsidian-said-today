@@ -108,7 +108,7 @@ export function buildDrafts(days: string[], utterances: Utterance[], reports: So
 			const status = r.status === 'ok' && !entries ? 'empty' : r.status;
 			return { ...r, entries, status, detail: status === 'empty' && r.status === 'ok' ? 'nothing for this day' : r.detail };
 		});
-		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), conversations: settings.dayIndex === false ? undefined : summarize(ofDay, rules, settings.maxChars, zone), reports: dayReports, omitted: ofDay.length - shown.length, picked };
+		return { day, entries: shown.map(u => toEntry(u, rules, settings.maxChars, zone)), conversations: settings.dayIndex === false ? undefined : summarize(ofDay, rules, settings.maxChars, zone), reports: dayReports, omitted: ofDay.length - shown.length, picked, lastAt: ofDay[ofDay.length - 1]?.at };
 	});
 }
 

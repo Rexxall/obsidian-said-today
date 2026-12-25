@@ -76,6 +76,8 @@ export interface DayDraft {
 	omitted: number;
 	/** True when only highlights were kept. */
 	picked: boolean;
+	/** When you last said something that day, listed or not. */
+	lastAt?: number;
 }
 
 export interface ParseContext {

@@ -51,6 +51,18 @@ export class Plugin {
 	addCommand(command: { id: string; name: string }): void { this.commands.push(command); }
 	ribbonIcons: Array<{ icon: string; title: string; callback: () => void }> = [];
 	addRibbonIcon(icon: string, title: string, callback: () => void): HTMLElement { this.ribbonIcons.push({ icon, title, callback }); return {} as HTMLElement; }
+	statusBarItems: Array<{ text: string; removed: boolean; click: () => void }> = [];
+	addStatusBarItem(): HTMLElement {
+		const item = { text: '', removed: false, click: () => undefined as void };
+		this.statusBarItems.push(item);
+		return Object.assign(item, {
+			addClass(): void { /* no DOM */ },
+			setAttribute(): void { /* no DOM */ },
+			setText(text: string): void { item.text = text; },
+			addEventListener(_type: string, run: () => void): void { item.click = run; },
+			remove(): void { item.removed = true; },
+		}) as unknown as HTMLElement;
+	}
 	cleanups: Array<() => void> = [];
 	register(cb: () => void): void { this.cleanups.push(cb); }
 	registerInterval(id: number): number { window.clearInterval(id); this.intervals.push(id); return id; }
