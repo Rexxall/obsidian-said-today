@@ -211,6 +211,12 @@ function clausePunctuation(text: string, s: Span, last: number, k: number): bool
 function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] {
 	const spans = matchSpans(text, rules);
 	if (!rules.includes(BUILTIN_RULES[0])) return spans.sort((a, b) => a.start - b.start);
+	// Your own rules also see the text whole: a built-in match must not cut "password=.*" short.
+	const own = rules.filter(rule => !BUILTIN_RULES.includes(rule));
+	for (const s of own.length ? matchSpans(text, own) : []) {
+		const order = rules.indexOf(own[s.order ?? 0]);
+		if (!spans.some(o => o.order === order && o.secret === s.secret && o.end === s.end)) spans.push({ ...s, order });
+	}
 	const removed = new Uint8Array(text.length);
 	// `removed` is every character to hide; `guarded`, those a built-in or earlier rule hides (not a custom one).
 	const guarded = new Uint8Array(text.length);

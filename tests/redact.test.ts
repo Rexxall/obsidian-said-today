@@ -165,3 +165,10 @@ test('a comma or semicolon followed by a space ends a password; inside the value
 	// Only the last mark before the space is left: 0.3.0 and 0.4.0 hid everything before it too.
 	assert.equal(run('password: Kiwi2026,, next').text, 'password: [removed], next');
 });
+
+test('a built-in password match never cuts a custom rule short', () => {
+	const rules = [...BUILTIN_RULES, ...parseCustomRules(['password=.*']).rules];
+	for (const value of ['7x9', 'Sunny42']) {
+		assert.ok(!redact(`password=${value}; recovery=Blue42981`, rules).text.includes('Blue42981'));
+	}
+});

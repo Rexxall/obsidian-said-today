@@ -583,3 +583,20 @@ test('cancelling an ordinary preview leaves an existing user’s timer alone', a
 	await scheduler.check(due);
 	assert.deepEqual(writes, [SAMPLE_DAY]);
 });
+
+test('a cancelled day confirmed later is not written again by the next start', async t => {
+	let now = due - 60_000;
+	t.mock.method(Date, 'now', () => now);
+	const { plugin, ribbonPreview } = await previewBeforeRun(t);
+	plugin.progress.lastScheduledDay = '2026-03-09';
+	(await ribbonPreview()).onClose();
+	now += 86_400_000;
+	const next = await previewBeforeRun(t, plugin.stored);
+	await next.scheduler.start();
+	assert.deepEqual(next.writes, []);
+	const saved = structuredClone(next.plugin.stored);
+	delete saved.progress.firstPreviewDay;
+	const last = await previewBeforeRun(t, saved);
+	await last.scheduler.start();
+	assert.deepEqual(last.writes, []);
+});

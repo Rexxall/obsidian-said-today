@@ -45,11 +45,13 @@ export class Scheduler {
 		if (this.host.progress.retry) await this.retry();
 		if (!this.host.settings.catchUpMissedDays) return;
 		const today = this.host.today(nowMs);
-		const missed = missedDays(this.host.progress.lastScheduledDay, today).filter(day => !awaitingPreview(this.host.progress, day));
-		if (!missed.length) return;
+		const passed = missedDays(this.host.progress.lastScheduledDay, today);
+		if (!passed.length) return;
+		// Days waiting for a preview count as passed too: once you confirm one by hand, no later start writes it again.
+		const missed = passed.filter(day => !awaitingPreview(this.host.progress, day));
 		this.host.progress.lastScheduledDay = addDays(today, -1);
 		await this.host.saveStore();
-		await this.host.writeDays(missed);
+		if (missed.length) await this.host.writeDays(missed);
 	}
 
 	/** Every minute: once the run time has passed, collect today once. */
