@@ -184,3 +184,21 @@ test('a private key block without its last line is taken out too, and the words 
 	assert.equal(run(`-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n${line}\n=Ab9x\n-----END PGP PRIVATE KEY BLOCK-----\nok`).text, '[private key removed]\nok');
 	assert.equal(run('What does -----BEGIN PRIVATE KEY----- mean in this file?').text, 'What does [private key removed] mean in this file?');
 });
+
+test('passwords in quotes are taken out whole, the quotes and what follows stay', () => {
+	for (const [typed, want] of [
+		['password="Fake42"', 'password="[removed]"'],
+		["password = 'Fake42' # local", "password = '[removed]' # local"],
+		['{"password":"Fake42","user":"demo"}', '{"password":"[removed]","user":"demo"}'],
+		["{'db_password': 'Fake42'}", "{'db_password': '[removed]'}"],
+		['{"password": 123456, "a": 1}', '{"password": [removed], "a": 1}'],
+		['{\\"password\\":\\"Fake42\\"}', '{\\"password\\":\\"[removed]\\"}'],
+		['password is "correct horse 42" for now', 'password is "[removed]" for now'],
+		['pw="Fake42" and pin: \'4821\'', 'pw="[removed]" and pin: \'[removed]\''],
+		['password "Fake42" works', 'password "[removed]" works'],
+		['密码是"假的 1234"，记住', '密码是"[removed]"，记住'],
+		['password="Fake\\"42" x', 'password="[removed]" x'],
+		['password="Fake42', 'password="[removed]'],
+	]) assert.equal(run(typed).text, want);
+	for (const same of ['password: ""', '<input type="password" name="login" value="">', '{"password": null}', '{"password": {"type": "string"}}', 'the "password" field is empty']) assert.equal(run(same).text, same);
+});

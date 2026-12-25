@@ -50,6 +50,9 @@ const SECRET_VALUE = `(?=[^\\s'"，。、；：！？）]{4})(?:[^\\s'"，。、
 /** Rules whose value is SECRET_VALUE, here and in 0.3.0 and 0.4.0. */
 const PASSWORD_RULES = new Set(['password', 'password-short', 'password-bare']);
 
+/** What names a password in front of its value in quotes: `password="`, `{"password":"`, `pw: '`. */
+const PASSWORD_LABEL = `(?:(?:${PASSWORD_WORDS})(?:\\\\?["'])?\\s*(?:is|是|为|は|[:：=])|(?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})(?:\\\\?["'])?\\s*[:：=])\\s*`;
+
 /** A line of a private key: base64, or one of the few header lines a block may start with. */
 const KEY_LINE = '(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\\n／\\\\]*|[A-Za-z0-9+/=]{20,}|(?=[A-Za-z0-9+/=]*[\\d+/=])[A-Za-z0-9+/=]{4,})';
 /** A private key block. When its last line is missing (cut off, or only the top was pasted): the first line and the lines of key after it. */
@@ -72,6 +75,10 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	// 0.3.0 floor below takes it too unless it ends a Markdown link.
 	{ id: 'url-password', label: 'Password in a link', pattern: /([?&#](?:password|passwd|pwd|pass)=)(?=[^&#\s'"<>]{4})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
 	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|sig|signature|auth|code)=)(?=[^&#\s'"<>]{6})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
+	// In quotes the value may hold spaces and runs to the same quote; with that quote missing, to the next space.
+	{ id: 'password-quoted', label: 'Password', pattern: new RegExp(`(${PASSWORD_LABEL}(\\\\?["']))(?:(?:(?!\\2)(?:\\\\.|[^\\\\\\n／])){4,200}(?=\\2)|[^\\s"'\\\\]{4,})`, 'gi'), replacement: '$1[removed]' },
+	{ id: 'password-quoted-bare', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS})\\s+["'])(?=[^\\s"']*[\\d!@#$%^&*])[^\\s"']{4,}`, 'gi'), replacement: '$1[removed]' },
+	{ id: 'password-json', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS}|(?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS}))\\\\?["']\\s*[:=]\\s*)(?=[^\\s'",}\\]]*\\d)[^\\s'",}\\]]{4,}`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'password', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS})\\s*(?:is|是|为|は|[:：=])\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'password-short', label: 'Password', pattern: new RegExp(`((?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})\\s*[:：=]\\s*)${SECRET_VALUE}`, 'gi'), replacement: '$1[removed]' },
 	// "pass tomato2026", "pw is hunter2": a bare space only counts when what follows looks like a secret (has a digit or a symbol).
