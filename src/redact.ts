@@ -38,7 +38,7 @@ export function luhn(digits: string): boolean {
 }
 
 /** Words that name a password outright; the short ones below only count before ":" or "=" or a value with a digit. */
-const PASSWORD_WORDS = 'password|passwd|passcode|pwd|密码|口令|激活码|验证码|パスワード|暗証番号';
+const PASSWORD_WORDS = 'password|passwd|passcode|passphrase|pwd|密码|口令|激活码|验证码|パスワード|暗証番号';
 const SHORT_PASSWORD_WORDS = 'pass|pw|pin';
 /**
  * The value runs up to a space or a closing quote or bracket, as in 0.3.0. A comma or semicolon followed by a space
@@ -58,6 +58,12 @@ const KEY_LINE = '(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\\n／\\\\]*|
 /** A private key block. When its last line is missing (cut off, or only the top was pasted): the first line and the lines of key after it. */
 const PRIVATE_KEY = `-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:[\\s／>|*]|\\\\[nr])+${KEY_LINE})*)`;
 
+/** What names a key or token in front of its value. Bare "secret" and "token" are everyday words: their value must be longer. */
+const SECRET_NAMES = '(?:api|access|secret|auth|private|signing|encryption)[ _-]?key|(?:client|app|webhook)[ _-]?secret|(?:access|auth|refresh|bot)[ _-]?token|密钥|秘钥|令牌|API ?キー|アクセスキー|シークレット|トークン';
+const NAME_TO_VALUE = `(?:\\\\?["'])?\\s*(?:is|是|为|は|[:：=])\\s*(?:\\\\?["'])?`;
+/** A value with both letters and digits that is not a path, an environment lookup or a function call. */
+const tokenValue = (min: number) => `(?!~/|\\.{1,2}/|/(?:Users|home|etc|var|opt|usr|tmp|root)/|process\\.env|import\\.meta|os\\.environ)(?=[A-Za-z0-9+/=_~.-]*\\d)(?=[A-Za-z0-9+/=_~.-]*[A-Za-z])[A-Za-z0-9+/=_~.-]{${min},}(?![A-Za-z0-9+/=_~.(-])`;
+
 const KEY = '[key removed]';
 
 /** Built-in rules, applied in this order. Each runs only on text no earlier rule has already replaced. */
@@ -70,11 +76,16 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'aws', label: 'AWS access key', pattern: /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])/g, replacement: KEY },
 	{ id: 'github', label: 'GitHub token', pattern: /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, replacement: KEY },
 	{ id: 'slack', label: 'Slack token', pattern: /(?<![A-Za-z0-9])xox[abpres]-[A-Za-z0-9-]{10,}/g, replacement: KEY },
+	{ id: 'slack-app', label: 'Slack app token or webhook', pattern: /(?<![A-Za-z0-9])(?:xapp-[A-Za-z0-9-]{10,}|https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]{10,})/g, replacement: KEY },
+	{ id: 'services', label: 'Stripe, Hugging Face, npm, GitLab, Groq, xAI, Google OAuth, SendGrid and Telegram bot keys', pattern: /(?<![A-Za-z0-9])(?:[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|gl(?:pat|dt|rt|ptt|cbt|soat)-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{30,}|xai-[A-Za-z0-9]{30,}|GOCSPX-[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,}|\d{8,10}:AA[A-Za-z0-9_-]{32,})/g, replacement: KEY },
 	{ id: 'db-url', label: 'Database connection string', pattern: /(?<![A-Za-z0-9])(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql):\/\/(?:[^\s'"`<>()[\]]|\([^\s'"`<>()]*\)|\[[^\s'"`<>[\]]*\])+/g, replacement: '[connection string removed]' },
 	// A value may hold brackets in pairs (?token=ab(cd)ef); a closing bracket with no partner is left out here, and the
 	// 0.3.0 floor below takes it too unless it ends a Markdown link.
 	{ id: 'url-password', label: 'Password in a link', pattern: /([?&#](?:password|passwd|pwd|pass)=)(?=[^&#\s'"<>]{4})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
 	{ id: 'url-secret', label: 'Secret in a link', pattern: /([?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|sig|signature|auth|code)=)(?=[^&#\s'"<>]{6})(?:[^&#\s'"<>()[\]]|\([^&#\s'"<>()]*\)|\[[^&#\s'"<>[\]]*\])+/gi, replacement: '$1[removed]' },
+	{ id: 'auth-header', label: 'Authorization header', pattern: /((?<![A-Za-z])(?:[Aa]uthorization\\?["']?\s*[:=]\s*\\?["']?(?:[Bb]earer|[Bb]asic|[Tt]oken)\s+(?=[^\s"']*[\dA-Z=])(?=[A-Za-z0-9+/=_~.-]{6})|[Bb]earer\s+(?=[A-Za-z0-9+/=_~.-]*\d)(?=[A-Za-z0-9+/=_~.-]{16})))[A-Za-z0-9+/=_~.-]+/g, replacement: '$1[removed]' },
+	{ id: 'named-secret', label: 'Named key or token', pattern: new RegExp(`((?:${SECRET_NAMES})${NAME_TO_VALUE})${tokenValue(8)}`, 'gi'), replacement: '$1[removed]' },
+	{ id: 'named-token', label: 'Named key or token', pattern: new RegExp(`((?:secret|token)${NAME_TO_VALUE})${tokenValue(12)}`, 'gi'), replacement: '$1[removed]' },
 	// In quotes the value may hold spaces and runs to the same quote; with that quote missing, to the next space.
 	{ id: 'password-quoted', label: 'Password', pattern: new RegExp(`(${PASSWORD_LABEL}(\\\\?["']))(?:(?:(?!\\2)(?:\\\\.|[^\\\\\\n／])){4,200}(?=\\2)|[^\\s"'\\\\]{4,})`, 'gi'), replacement: '$1[removed]' },
 	{ id: 'password-quoted-bare', label: 'Password', pattern: new RegExp(`((?:${PASSWORD_WORDS})\\s+["'])(?=[^\\s"']*[\\d!@#$%^&*])[^\\s"']{4,}`, 'gi'), replacement: '$1[removed]' },
@@ -88,6 +99,7 @@ export const BUILTIN_RULES: RedactionRule[] = [
 	{ id: 'cn-phone', label: 'Chinese mobile number', pattern: /(?<![\d+])1[3-9]\d{9}(?!\d)/g, replacement: '[phone removed]' },
 	{ id: 'card', label: 'Card number', pattern: /(?<![\d-])(?:\d{4}([ -])\d{4}\1\d{4}\1\d{4}|\d{4}([ -])\d{6}\2\d{5}|\d{15,16})(?![\d-])/g, replacement: '[card number removed]', accept: cardNumber },
 	{ id: 'intl-phone', label: 'Phone number with a country code', pattern: /(?<![\w+])\+\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?)?(?:\d{1,4}[ -]\d{2,4}[ -]?\d{3,4}|\d{3,4}[ -]\d{4})(?!\d)/g, replacement: '[phone removed]' },
+	{ id: 'us-phone', label: 'US phone number', pattern: /(?<![\w+-])(?:1-)?(?:\([2-9]\d{2}\) ?|[2-9]\d{2}-)[2-9]\d{2}-\d{4}(?![\w-])/g, replacement: '[phone removed]' },
 	{ id: 'jp-phone', label: 'Japanese phone number', pattern: /(?<![\d-])(?:0\d{1,4}-\d{1,4}-\d{4}|\(0\d{1,4}\) ?\d{1,4}-\d{4}|0[789]0\d{8})(?!\d)/g, replacement: '[phone removed]' },
 ];
 

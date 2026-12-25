@@ -202,3 +202,34 @@ test('passwords in quotes are taken out whole, the quotes and what follows stay'
 	]) assert.equal(run(typed).text, want);
 	for (const same of ['password: ""', '<input type="password" name="login" value="">', '{"password": null}', '{"password": {"type": "string"}}', 'the "password" field is empty']) assert.equal(run(same).text, same);
 });
+
+const FAKE = 'Ab3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY5zA7bC9dE1fG3h';
+test('keys of more services, bearer headers and named secrets are taken out', () => {
+	const f = (n: number) => FAKE.slice(0, n);
+	const secrets: Array<[string, string]> = [
+		[`sk_live_${f(24)}`, '[key removed]'], [`rk_test_${f(24)}`, '[key removed]'], [`whsec_${f(32)}`, '[key removed]'],
+		[`hf_${f(34)}`, '[key removed]'], [`npm_${f(36)}`, '[key removed]'], [`glpat-${f(20)}`, '[key removed]'],
+		[`gsk_${f(40)}`, '[key removed]'], [`xai-${f(40)}`, '[key removed]'], [`GOCSPX-${f(28)}`, '[key removed]'],
+		[`123456789:AA${f(33)}`, '[key removed]'], [`SG.${f(22)}.${f(43)}`, '[key removed]'],
+		[`xapp-1-A012345-6789-${f(20)}`, '[key removed]'],
+		[`https://hooks.slack.com/services/T00000000/B00000000/${f(24)}`, '[key removed]'],
+	];
+	for (const [secret, mask] of secrets) assert.equal(run(`use ${secret} now`).text, `use ${mask} now`, secret);
+	for (const [typed, want] of [
+		[`Authorization: Bearer ${f(30)}`, 'Authorization: Bearer [removed]'],
+		[`curl -H "authorization: Basic ZGVtbzpmYWtl"`, 'curl -H "authorization: Basic [removed]"'],
+		[`AWS_SECRET_ACCESS_KEY=${f(20)}/${f(19)} next`, 'AWS_SECRET_ACCESS_KEY=[removed] next'],
+		[`API_KEY=${f(16)}`, 'API_KEY=[removed]'], [`"apiKey": "${f(16)}"`, '"apiKey": "[removed]"'],
+		[`CLIENT_SECRET='${f(16)}'`, "CLIENT_SECRET='[removed]'"], [`my token is ${f(20)}, thanks`, 'my token is [removed], thanks'],
+		['passphrase: tomato-soup-7', 'passphrase: [removed]'], [`密钥是${f(16)}，记住`, '密钥是[removed]，记住'], [`APIキーは${f(16)}です`, 'APIキーは[removed]です'],
+		['call 415-555-0123 or (415) 555-0199', 'call [phone removed] or [phone removed]'],
+	]) assert.equal(run(typed).text, want);
+});
+
+test('sentences that only look like keys stay as typed', () => {
+	for (const same of [
+		'max_tokens=128000', 'the token is expired again', 'token: 2048 is too small', 'secret: github.secrets.DEPLOY', 'apiKey: process.env.API_KEY',
+		'const token = getToken2()', 'the api key is missing', '密钥是什么？', '密钥是从设置里读的', 'Bearer authentication is off', 'the bearer of this letter',
+		'the hf_transfer package', 'npm_config_registry is set', 'range 200-300 and 1200-1300', '2026-03-10 23:30', 'server 10.0.0.1 runs 1.2.3.4', 'sk_live_ is the prefix', 'the passphrase prompt',
+	]) assert.equal(run(same).text, same);
+});
