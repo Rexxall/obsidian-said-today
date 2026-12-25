@@ -54,7 +54,7 @@ const PASSWORD_RULES = new Set(['password', 'password-short', 'password-bare']);
 const PASSWORD_LABEL = `(?:(?:${PASSWORD_WORDS})(?:\\\\?["'])?\\s*(?:is|是|为|は|[:：=])|(?<![A-Za-z])(?:${SHORT_PASSWORD_WORDS})(?:\\\\?["'])?\\s*[:：=])\\s*`;
 
 /** A line of a private key: base64, or one of the few header lines a block may start with. */
-const KEY_LINE = '(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\\n／\\\\]*|[A-Za-z0-9+/=]{20,}|(?=[A-Za-z0-9+/=]*[\\d+/=])[A-Za-z0-9+/=]{4,})';
+const KEY_LINE = '(?:(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\\n／\\\\]*|[A-Za-z0-9+/=]{20,}|(?=[A-Za-z0-9+/=]*(?:[\\d+/=]|[a-z][A-Z]))[A-Za-z0-9+/=]{4,})';
 /** A private key block. When its last line is missing (cut off, or only the top was pasted): the first line and the lines of key after it. */
 const PRIVATE_KEY = `-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:[\\s／>|*]|\\\\[nr])+${KEY_LINE})*)`;
 
@@ -62,7 +62,7 @@ const PRIVATE_KEY = `-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\\s\\S]*?-
 const SECRET_NAMES = '(?:api|access|secret|auth|private|signing|encryption)[ _-]?key|(?:client|app|webhook)[ _-]?secret|(?:access|auth|refresh|bot)[ _-]?token|密钥|秘钥|令牌|API ?キー|アクセスキー|シークレット|トークン';
 const NAME_TO_VALUE = `(?:\\\\?["'])?\\s*(?:is|是|为|は|[:：=])\\s*(?:\\\\?["'])?`;
 /** A value with both letters and digits that is not a path, an environment lookup or a function call. */
-const tokenValue = (min: number) => `(?!~/|\\.{1,2}/|/(?:Users|home|etc|var|opt|usr|tmp|root)/|process\\.env|import\\.meta|os\\.environ)(?=[A-Za-z0-9+/=_~.-]*\\d)(?=[A-Za-z0-9+/=_~.-]*[A-Za-z])[A-Za-z0-9+/=_~.-]{${min},}(?![A-Za-z0-9+/=_~.(-])`;
+const tokenValue = (min: number) => `(?!~/|\\.{1,2}/|/(?:Users|home|etc|var|opt|usr|tmp|root)/|\\d+-(?:bit|byte|char|digit|letter)|process\\.env|import\\.meta|os\\.environ)(?=[A-Za-z0-9+/=_~.-]*\\d)(?=[A-Za-z0-9+/=_~.-]*[A-Za-z])[A-Za-z0-9+/=_~.-]{${min},}(?![A-Za-z0-9+/=_~.(-])`;
 
 const KEY = '[key removed]';
 

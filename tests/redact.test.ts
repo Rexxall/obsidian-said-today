@@ -233,3 +233,8 @@ test('sentences that only look like keys stay as typed', () => {
 		'the hf_transfer package', 'npm_config_registry is set', 'range 200-300 and 1200-1300', '2026-03-10 23:30', 'server 10.0.0.1 runs 1.2.3.4', 'sk_live_ is the prefix', 'the passphrase prompt',
 	]) assert.equal(run(same).text, same);
 });
+
+test('a private key with no end line in short lines; a length after "key is" or "token is" stays', () => {
+	assert.equal(run('-----BEGIN PRIVATE KEY----- ／ YWJjZGVm ／ MTIzNDU2 ／ thanks').text, '[private key removed] ／ thanks');
+	for (const said of ['The API key is 32-character-long.', 'The token is 32-characters long.', 'the secret key is 256-bit-encrypted now']) assert.equal(run(said).text, said);
+});
