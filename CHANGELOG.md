@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.2
+
+- **Short passwords are masked again.** A password that ended a clause (`password=7x9;`) could stay in the note.
+- **Your own redaction rules see the whole text.** A built-in rule that masked a password first could cut a rule such as `password=.*` short and leave the rest of the line in the note. In an assistant's reply, your rules also match words written with underscores, and a `$1` in your placeholder never brings back what another rule hides.
+- **A cancelled first preview stays cancelled.** The day is not written by the timer, a retry, a restart or the catch-up on the next days until you confirm it, and a day you confirmed by hand is not written again by a later start.
+- A retry that was still saved when Obsidian closed is not replayed over a section already written.
+- Turning the plugin off right after Obsidian starts also stops the catch-up.
+- A source switched on in settings stays off until you save the folder page, and the settings page redraws after you do. The daily note row shows the current *Daily notes* settings.
+- A comma after a password stays in the sentence.
+
 ## 0.4.1
 
 - **Your edits are not overwritten.** Right before a day is written, its section is checked again: if it changed or was deleted while the preview was open, that day is left alone and you are told. A section the plugin wrote that you deleted or emptied since, or a daily note you deleted, is no longer put back, with the preview off too (0.3.0 wrote it again). An empty section, such as the markers in your daily-note template, is written into as usual; one that already holds words of yours is left alone. When a source cannot be read, a section already there is kept instead of being rewritten without that source, and you are told. Before a preview replaces a section the plugin wrote that you removed or emptied since, or remakes a daily note you deleted, it says so. A section written by 0.3.0 or earlier, or so long ago that the plugin no longer keeps its record, counts as possibly edited: the preview warns before replacing it, and without a preview it is skipped with a notice.
