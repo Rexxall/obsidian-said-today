@@ -146,6 +146,12 @@ test('a protected label leaves a safe custom marker intact', () => {
 	assert.equal(mask('$1[tag]$1'), '?token=[removed]');
 });
 
+test('a clause mark still counts towards the minimum password length', () => {
+	assert.equal(run('ATM暗証番号=7x9; verify').text, 'ATM暗証番号=[removed]; verify');
+	assert.equal(run('ATM暗証番号=7x9, verify').text, 'ATM暗証番号=[removed], verify');
+	assert.equal(run('ATM暗証番号=7x9 verify').text, 'ATM暗証番号=7x9 verify');
+});
+
 test('a comma or semicolon followed by a space ends a password; inside the value, or at the very end, it stays hidden', () => {
 	assert.equal(run('The cabin wifi password is Sunny-Trail-42, add it to the list').text, 'The cabin wifi password is [removed], add it to the list');
 	assert.equal(run('password: abcd1234; then the door code').text, 'password: [removed]; then the door code');

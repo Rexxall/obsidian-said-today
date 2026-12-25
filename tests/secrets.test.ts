@@ -11,6 +11,7 @@ const SECRETS: Array<[string, string]> = [
 	['db_password=hunter2x ok', 'hunter2x'],
 	['密码是 abc12345', 'abc12345'],
 	['パスワード：sakura2026', 'sakura2026'],
+	['ATM暗証番号=7x9; verify', '7x9'],
 	['pw is blue99sky', 'blue99sky'],
 	['key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123', 'abcdefghijklmnopqrstuvwxyz0123'],
 	['sk-proj-abcdefghijklmnop1234', 'abcdefghijklmnop1234'],

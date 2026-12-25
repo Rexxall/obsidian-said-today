@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { CollectSettings, collectDays } from '../src/collect';
+import { CollectSettings, buildDrafts, collectDays } from '../src/collect';
 import { ConsentModal } from '../src/consentModal';
 import SaidTodayPlugin from '../src/main';
 import { PreviewModal, PreviewOptions, leaveOut } from '../src/previewModal';
@@ -418,6 +418,27 @@ test('a failed first ribbon read leaves the same-day timer enabled after restart
 	assert.deepEqual(restarted.writes, [SAMPLE_DAY]);
 });
 
+test('a failed ribbon read after cancellation keeps the day protected', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const { plugin, ribbonPreview, clickRibbon, opened, scheduler, writes } = await previewBeforeRun(t);
+	(await ribbonPreview()).onClose();
+	const { dir, settings } = fixtureRoots();
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	plugin.settings.claude = settings().claude;
+	const log = path.join(dir, 'claude', 'demo', 'session.jsonl');
+	appendFileSync(log, '\n{"type":"custom-title","customTitle":42}\n');
+	await clickRibbon();
+	assert.equal(opened.length, 0, 'the malformed title prevented a second preview');
+	copyFileSync(path.join(fixtures, 'claude', 'session.jsonl'), log);
+	const saved = structuredClone(plugin.stored);
+	await scheduler.check(due);
+	assert.deepEqual(writes, []);
+	const restarted = await previewBeforeRun(t, saved);
+	await restarted.scheduler.check(due);
+	assert.deepEqual(restarted.writes, []);
+	assert.ok(restarted.hasIcon());
+});
+
 test('first cancellation before run time blocks the timer and retry after restart', async t => {
 	t.mock.method(Date, 'now', () => due - 60_000);
 	const { plugin, ribbonPreview, scheduler, writes } = await previewBeforeRun(t);
@@ -476,6 +497,42 @@ test('catch-up skips the cancelled day and the next day runs normally', async t 
 	assert.equal(restarted.hasIcon(), false);
 });
 
+test('two cancelled ribbon days survive restart, catch-up and a saved retry', async t => {
+	let now = due - 60_000;
+	t.mock.method(Date, 'now', () => now);
+	const { plugin, ribbonPreview } = await previewBeforeRun(t);
+	plugin.progress.lastScheduledDay = '2026-03-09';
+	(await ribbonPreview()).onClose();
+	now += 86_400_000;
+	(await ribbonPreview()).onClose();
+	for (const retry of [false, true]) {
+		const saved = structuredClone(plugin.stored);
+		if (retry) saved.progress.retry = { day: SAMPLE_DAY, since: due };
+		const restarted = await previewBeforeRun(t, saved);
+		await restarted.scheduler.start();
+		await restarted.scheduler.check(now + 60_000);
+		assert.deepEqual(restarted.writes, []);
+		assert.equal(restarted.plugin.progress.retry, undefined);
+	}
+});
+
+test('confirming a later ribbon day leaves the earlier cancellation in place', async t => {
+	let now = due - 60_000;
+	t.mock.method(Date, 'now', () => now);
+	const { plugin, ribbonPreview } = await previewBeforeRun(t);
+	plugin.progress.lastScheduledDay = '2026-03-08';
+	(await ribbonPreview()).onClose();
+	now += 86_400_000;
+	const second = await ribbonPreview();
+	const { opts, drafts } = second as unknown as { opts: PreviewOptions; drafts: DayDraft[] };
+	await opts.onWrite!(drafts);
+	second.onClose();
+	const restarted = await previewBeforeRun(t, plugin.stored);
+	await restarted.scheduler.start();
+	await restarted.scheduler.check(now + 60_000);
+	assert.deepEqual(restarted.writes, ['2026-03-09', '2026-03-11']);
+});
+
 test('a saved retry cannot replay a cancelled first preview', async t => {
 	t.mock.method(Date, 'now', () => due - 60_000);
 	const { plugin, ribbonPreview } = await previewBeforeRun(t);
@@ -486,6 +543,30 @@ test('a saved retry cannot replay a cancelled first preview', async t => {
 	await restarted.scheduler.start(due);
 	assert.deepEqual(restarted.writes, []);
 	assert.equal(restarted.plugin.progress.retry, undefined);
+});
+
+test('the READMEs describe reply excerpts and reopening a cancelled ribbon preview', async t => {
+	t.mock.method(Date, 'now', () => due - 60_000);
+	const { plugin, ribbonPreview, hasIcon } = await previewBeforeRun(t);
+	const reply = 'One. Two. Three.';
+	const [draft] = buildDrafts([SAMPLE_DAY], [{
+		source: 'claude', at: due, day: SAMPLE_DAY, time: '23:30', sessionId: 's', sessionTitle: '', text: 'Which one?', context: reply, hasImage: false,
+	}], [], { ...plugin.settings, pick: 'all' });
+	assert.ok(renderBlock(draft, opts()).includes(reply));
+	(await ribbonPreview()).onClose();
+	assert.ok(hasIcon());
+	(await ribbonPreview()).onClose();
+	const docs = [
+		['README.md', /last sentence|it shows until a source is on/i, /cancel.*preview.*icon/i],
+		['README.zh.md', /最后一句|开了来源之后就不再显示/, /取消.*预览.*图标/],
+		['README.ja.md', /最後の一文/, /プレビュー.*キャンセル.*アイコン/],
+	] as const;
+	for (const [file, outdated, reopen] of docs) {
+		const text = readFileSync(path.resolve(fixtures, '../..', file), 'utf8');
+		assert.ok(!outdated.test(text), file);
+		assert.ok(text.includes('120'), file);
+		assert.ok(reopen.test(text), file);
+	}
 });
 
 test('cancelling an ordinary preview leaves an existing user’s timer alone', async t => {

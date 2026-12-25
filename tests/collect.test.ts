@@ -129,6 +129,17 @@ test('assistant underscores also match custom rules written with spaces', () => 
 	assert.equal(entry.sessionTitle, 'Project_Nimbus');
 });
 
+test('a capture inside an assistant match cannot restore digits hidden by another rule', () => {
+	const context = assistantContext('Customer_42981');
+	const spaced = 'Customer \\d+ => [customer]';
+	const original = '(\\w+)_(\\d+) => [id $2]';
+	const show = (...customRedactions: string[]) => buildDrafts(['2026-03-10'], [u({ context })], [], settings({ customRedactions }))[0].entries[0].contextShown;
+	assert.equal(show(spaced, original), '[customer]');
+	assert.equal(show(original, spaced), '[removed]');
+	assert.equal(show(original), '[id 42981]');
+	assert.equal(show('Customer_\\d+ => [customer]', '(\\w+) (\\d+) => [id $2]'), '[customer]');
+});
+
 test('flattened custom captures respect the original key positions', () => {
 	const context = assistantContext('work______________________item: key ghp_abcdefghijklmnopqrstuvwxyz0123');
 	const [draft] = buildDrafts(['2026-03-10'], [u({ context })], [], settings({

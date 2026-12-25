@@ -43,9 +43,10 @@ const SHORT_PASSWORD_WORDS = 'pass|pw|pin';
 /**
  * The value runs up to a space or a closing quote or bracket, as in 0.3.0. A comma or semicolon followed by a space
  * ends the sentence's clause, not the password ("password is Sunny-Trail-42, add it"); one with no space after it,
- * as in "a,b,c,d1" or at the very end of the text, stays part of the value.
+ * as in "a,b,c,d1" or at the very end of the text, stays part of the value. Count the whole value as before,
+ * even when its fourth character is the punctuation we leave in the sentence.
  */
-const SECRET_VALUE = `(?:[^\\s'"，。、；：！？）,;]|[,;](?!\\s)){4,}`;
+const SECRET_VALUE = `(?=[^\\s'"，。、；：！？）]{4})(?:[^\\s'"，。、；：！？）,;]|[,;](?!\\s))+`;
 /** Rules whose value is SECRET_VALUE, here and in 0.3.0 and 0.4.0. */
 const PASSWORD_RULES = new Set(['password', 'password-short', 'password-bare']);
 
@@ -124,13 +125,14 @@ function expand(replacement: string, match: RegExpMatchArray, from: number, capt
 /** Applies the rules left to right; replaced text is never scanned again, so markers cannot be re-redacted. */
 /** One match, in positions of the original text: `start`..`secret` is kept as it was (a label such as "password="),
  *  `secret`..`end` is taken out and `mask` put in its place. */
-interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean; captures?: Array<[number, number]>; rule?: string }
+interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean; captures?: Array<[number, number]>; rule?: string; order?: number }
 
 /** Every match of the rules, applied one after another as before: a rule never looks inside an earlier match. */
 function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 	let free: Array<[number, number]> = [[0, text.length]];
 	const spans: Span[] = [];
-	for (const rule of rules) {
+	for (let order = 0; order < rules.length; order++) {
+		const rule = rules[order];
 		const custom = rules !== RULES_030 && rules !== RULES_040 && !BUILTIN_RULES.includes(rule);
 		let flags = rule.pattern.flags;
 		if (!flags.includes('g')) flags += 'g';
@@ -150,7 +152,7 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 				const label = rule.replacement.startsWith('$1') && m[1] && m[1].length < m[0].length
 					&& (m.indices ? m.indices[1][0] === at : m[0].startsWith(m[1])) ? m[1] : '';
 				const mask = expand(label ? rule.replacement.slice(2) : rule.replacement, m, from, captures);
-				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask, custom, captures, rule: rule.id });
+				spans.push({ start: from + at, secret: from + at + label.length, end: from + at + m[0].length, mask, custom, captures, rule: rule.id, order });
 				last = at + m[0].length;
 			}
 			if (last < part.length) next.push([from + last, to]);
@@ -233,6 +235,8 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 				for (let k = s.secret; k < s.end; k++) for (let o = flat.from[k]; o < flat.to[k]; o++) if (!closesLink(text, o) && !clausePunctuation(text, s, flat.from[s.end - 1], o)) removed[o] = guarded[o] = 1;
 			}
 		}
+		// A rule written with spaces can come before one that matched the original spelling.
+		if (assistant) spans.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 	}
 	const out: Span[] = [];
 	for (let k = 0; k < text.length; k++) {
@@ -245,9 +249,10 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 		// gives way to [removed]; elsewhere it still goes through the built-in rules.
 		const covers = own?.custom && (guarded.subarray(own.secret, own.end).includes(1) || own.captures?.some(([a, b]) => {
 			if (guarded.subarray(a, b).includes(1)) return true;
-			// A lookaround in one spelling must not restore a different match hidden in the other spelling.
+			// Another match can hide a group even inside this one. The same rule at the same positions counts once.
 			if (!assistant || flat.text === text) return false;
-			return removed.subarray(a, Math.min(b, own.secret)).includes(1) || removed.subarray(Math.max(a, own.end), b).includes(1);
+			return spans.some(s => s.custom && s.secret < b && a < s.end
+				&& (s.order !== own.order || s.secret !== own.secret || s.end !== own.end));
 		}));
 		const mask = !own || covers ? '[removed]' : own.custom ? redact(own.mask, BUILTIN_RULES).text : own.mask;
 		out.push({ start: k, secret: k, end: e, mask });

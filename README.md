@@ -1,4 +1,4 @@
-<p align="right"><a href="README.zh.md">中文</a></p>
+<p align="right"><a href="README.zh.md">中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
@@ -10,14 +10,14 @@
   <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Said Today: a preview that shows the day as the note will render it, with a key already removed; the Said today section with an index of the day's conversations and one fold per conversation; one conversation opened, each line with its time and the assistant's line beneath.">
 </picture>
 
-Each night Said Today writes what you typed to Claude Code and Codex on this computer into that day's daily note. ChatGPT is read from the export files you download; it cannot read ChatGPT on the web. Keys, passwords, email addresses and card numbers are replaced before anything is written. Nothing is read until you turn a source on: click the speech-bubble icon in the ribbon (it shows until a source is on), or open *Settings → Said Today*.
+Each night Said Today writes what you typed to Claude Code and Codex on this computer into that day's daily note. ChatGPT is read from the export files you download; it cannot read ChatGPT on the web. Keys, passwords, email addresses and card numbers are replaced before anything is written. Nothing is read until you turn on a source from the speech-bubble icon in the ribbon or from *Settings → Said Today*. If you cancel the first preview opened from the ribbon, click the icon again that day to reopen it.
 
 ## How it differs
 
 | | Said Today | Session archivers (Claude Sessions, Codex Session Archive, Claude Code Sync…) | Chat importers (Nexus AI Chat Importer…) |
 |---|---|---|---|
 | Unit | **One day**, inside the daily note you already keep | One note per session or conversation | One note per conversation |
-| What is kept | **What you typed**, verbatim, each with its time and the last sentence of the reply it answered (this can be turned off). On a busy day fixed rules pick ten messages (you set the number); the index still lists every conversation | Whole transcripts, tool calls included | Whole transcripts |
+| What is kept | **What you typed**, verbatim, with the time of each message and an optional excerpt from the end of the preceding reply (about 120 characters). On a busy day fixed rules pick ten messages (you set the number); the index still lists every conversation | Whole transcripts, tool calls included | Whole transcripts |
 | Sources | **Claude Code, Codex and ChatGPT exports together** | One tool each | Web exports only |
 | Compressed Codex logs (`.jsonl.zst`, most of them on a Codex machine) | Read | Usually skipped | — |
 | Needs a key or an account | **No** | No | No |
@@ -35,16 +35,16 @@ The plugin is desktop-only and reads these folders with Node's file system, read
 
 | Path (changeable) | Why | Access |
 |---|---|---|
-| `~/.claude/projects/**/*.jsonl` | Claude Code's session logs. Only `user` records you typed are kept (plus words typed while the assistant was still working, which Claude Code stores as `queued_command` attachments); tool results, injected reminders, continuation summaries and sub-agent lines are skipped. The last sentence of the reply before each of your messages is kept as context. | Read-only |
+| `~/.claude/projects/**/*.jsonl` | Claude Code's session logs. Only `user` records you typed are kept (plus words typed while the assistant was still working, which Claude Code stores as `queued_command` attachments); tool results, injected reminders, continuation summaries and sub-agent lines are skipped. An excerpt from the end of the preceding reply provides context for each message. | Read-only |
 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` and `.jsonl.zst`, `~/.codex/archived_sessions/` | Codex's session logs. Only threads whose first line says `thread_source: user` are read; reviews, sub-agents and `codex exec` runs (started by scripts or other agents) are not. Compressed logs are decoded with Node's built-in zstd when the Obsidian installer ships it, otherwise with the bundled [fzstd](https://github.com/101arrowz/fzstd) (MIT). | Read-only |
-| A folder you choose, holding ChatGPT export ZIPs or the folders they were extracted to | The official export (Settings → Data controls → Export data). Only messages with `author.role = user` are kept, plus the last sentence of the reply before each as context, which can be turned off. When exports from more than one account share the folder, you pick one by the email in `user.json`. | Read-only |
+| A folder you choose, holding ChatGPT export ZIPs or the folders they were extracted to | The official export (Settings → Data controls → Export data). Only messages with `author.role = user` are kept, optionally with an excerpt from the end of the preceding reply. When exports from more than one account share the folder, you pick one by the email in `user.json`. | Read-only |
 | `<vault>/.obsidian/plugins/said-today/data.json` | Your settings, the last day that ran, and for each log file its size, modification time and the days it covers, so unchanged files are not parsed twice. **No message text is stored here.** | Read and write |
 
 Nothing is sent anywhere: there is no `fetch`, `requestUrl` or `XMLHttpRequest` in the code, and the CI job refuses a build that contains one.
 
 ## What it writes
 
-First an index: every conversation of the day on one numbered line, with its time span, app and how many messages you sent, including conversations with no highlight below, so a busy day can still be recalled at a glance. Then one foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. When the assistant's last sentence is kept, it is nested under the message it answered, once, even when several of your messages followed the same reply. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it; long titles are clipped. `[[links]]`, `#tags` and HTML in your words are escaped, so a note never gains links or tags you did not put there.
+First an index: every conversation of the day on one numbered line, with its time span, app and how many messages you sent, including conversations with no highlight below, so a busy day can still be recalled at a glance. Then one foldable callout per conversation, titled with its name, then the app and the time span; inside, one item per message with the time and your words. If you include context, the excerpt from the end of each reply appears only once, even if you sent several messages in response. Messages typed after midnight say so. A conversation that was never named takes the first words you said in it; long titles are clipped. `[[links]]`, `#tags` and HTML in your words are escaped, so a note never gains links or tags you did not put there.
 
 Plain Markdown and Obsidian's built-in callouts, so the note reads the same in any editor and on the phone. The callouts carry `said-today` and the app as callout metadata, which Obsidian ignores on its own; while the plugin is installed, its stylesheet uses it to colour the title, tighten the spacing, set the assistant's line upright in a smaller muted type and give each app its own icon. In a narrow pane, titles and index lines wrap.
 
@@ -76,7 +76,7 @@ To see what it writes before allowing any folder, run **Said Today: See a sample
 
 1. **Settings → Said Today → Sources.** Turn on Claude Code, Codex or ChatGPT. The first switch opens the page of folders read outside the vault; tick what you allow. Nothing outside the vault is looked at before that; once a source is on, it shows its folder and how many logs were found there. **Review** (or the command **Review folders read outside the vault**) reopens that page.
 2. **When.** The daily run time (default 23:30, while Obsidian is open), whether to catch up missed days, your time zone (empty follows the system) and when your day starts (default 04:00, so a 01:00 message belongs to the evening you wrote it).
-3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the index of the day, the quotation marks, highlights or everything, how many a day, characters an entry, and whether to keep the assistant's last sentence as context.
+3. **Daily note.** The folder, date format and template come from the **Daily notes** core plugin. Optionally name a heading to write under; otherwise a `## Said today` section is added at the end. The layout (by conversation or timeline), whether conversations start folded, the index of the day, the quotation marks, highlights or everything, how many a day, characters an entry, and whether to include an excerpt from the end of the preceding reply.
 4. **Filters.** Message prefixes to skip, extra replies that only mean "go on" (kept out of highlights), and session titles to skip, for sessions someone else drives on your account.
 5. **Redaction.** On by default. Add your own patterns, one regular expression per line, optionally `pattern => replacement`.
 

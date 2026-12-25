@@ -63,6 +63,16 @@ test('loading reads no files and schedules the catch-up only after the layout is
 	}
 });
 
+test('unloading before layout ready never schedules the catch-up', async t => {
+	const { app, layoutReady } = fakeApp();
+	const plugin = new SaidTodayPlugin(app, { id: 'said-today', version: '0.0.0' });
+	const timer = t.mock.method(window, 'setTimeout', () => 41);
+	await plugin.onload();
+	plugin.cleanups.forEach(cb => cb());
+	layoutReady();
+	assert.equal(timer.mock.callCount(), 0);
+});
+
 test('the index of the day: on for a fresh install, off once for settings saved before it existed, kept when already set', async () => {
 	const load = async (stored: unknown) => {
 		const { app } = fakeApp();

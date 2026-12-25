@@ -1,4 +1,4 @@
-<p align="right"><a href="README.md">English</a></p>
+<p align="right"><a href="README.md">English</a> · <a href="README.ja.md">日本語</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
@@ -7,17 +7,17 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，按日记里的样子显示这一天，密钥已经去掉；日记里的 Said today 一节，先是当天对话的索引，再是每段对话一个折叠块；展开一段对话，每句前面是时间，AI 回的那句排在下面">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Said Today 的三步：写入前的预览，按日记里的样子显示这一天，密钥已经去掉；日记里的 Said today 一节，先是当天对话的索引，再是每段对话一个折叠块；展开一段对话，每句前面是时间，AI 回复的末尾片段排在下面">
 </picture>
 
-Said Today 每晚把你今天对本机 Claude Code、Codex 打的字写进当天的日记。ChatGPT 从你下载的导出文件里读，网页版读不了。密钥、密码、邮箱地址和银行卡号在写入之前就会被替换掉。打开某个来源之前什么都不读：点左侧功能区的对话气泡图标（开了来源之后就不再显示），或者打开*设置 → Said Today*。
+Said Today 每晚把你今天对本机 Claude Code、Codex 打的字写进当天的日记。ChatGPT 从你下载的导出文件里读，网页版读不了。密钥、密码、邮箱地址和银行卡号在写入之前就会被替换掉。开启来源前，插件不会读取任何记录。点左侧功能区的对话气泡图标，或前往 *设置 → Said Today* 开启来源。如果取消了从图标打开的首次预览，当天还可以再点这个图标重新预览。
 
 ## 和别家的区别
 
 | | Said Today | 会话存档类（Claude Sessions、Codex Session Archive、Claude Code Sync…） | 导入类（Nexus AI Chat Importer…） |
 |---|---|---|---|
 | 单位 | **按天**，写进你已有的日记 | 每个会话一篇 | 每段对话一篇 |
-| 收什么 | **你打的原话**，逐字，每条带时间和它回答的那条回复的最后一句（可以关）。忙的一天按固定规则挑出 10 条（条数可改）；索引照样列出当天每一段对话 | 整段记录，含工具调用 | 整段记录 |
+| 收什么 | **你打的原话**，逐字，每条带时间，还可以附上上一条 AI 回复末尾的片段（约 120 字）。忙的一天按固定规则挑出 10 条（条数可改）；索引照样列出当天每一段对话 | 整段记录，含工具调用 | 整段记录 |
 | 来源 | **Claude Code、Codex、ChatGPT 导出合在一起** | 各管一家 | 只有网页版导出 |
 | Codex 的压缩日志（`.jsonl.zst`，一台 Codex 机器上占大多数） | 读 | 多数跳过 | — |
 | 要不要密钥或账号 | **不要** | 不要 | 不要 |
@@ -35,18 +35,18 @@ Said Today 每晚把你今天对本机 Claude Code、Codex 打的字写进当天
 
 | 路径（可改） | 为什么 | 权限 |
 |---|---|---|
-| `~/.claude/projects/**/*.jsonl` | Claude Code 的会话日志。只留你打的 `user` 记录（加上 AI 干活时你插的话，Claude Code 把它们存成 `queued_command` 附件）；工具结果、系统注入的提醒、压缩摘要、子代理的话都跳过。每条前面 AI 刚说的最后一句留作上下文。 | 只读 |
+| `~/.claude/projects/**/*.jsonl` | Claude Code 的会话日志。只留你打的 `user` 记录（加上 AI 干活时你插的话，Claude Code 把它们存成 `queued_command` 附件）；工具结果、系统注入的提醒、压缩摘要、子代理的话都跳过。可以保留上一条 AI 回复末尾的片段作为上下文。 | 只读 |
 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 与 `.jsonl.zst`、`~/.codex/archived_sessions/` | Codex 的会话日志。只读首行 `thread_source: user` 的线程，审查、子代理和 `codex exec` 跑的线程（脚本或别的 AI 派的）不读。压缩日志优先用 Obsidian 内置 Node 的 zstd 解，没有时用打包进来的 [fzstd](https://github.com/101arrowz/fzstd)（MIT）。 | 只读 |
-| 你指定的一个文件夹，放 ChatGPT 导出的 ZIP 或解压后的文件夹 | 官方导出（设置 → 数据控制 → 导出数据）。只留 `author.role = user` 的消息，外加每句之前 AI 回复的最后一句作为上下文（可以关）。文件夹里有多个账号的导出时，按 `user.json` 里的邮箱选一个。 | 只读 |
+| 你指定的一个文件夹，放 ChatGPT 导出的 ZIP 或解压后的文件夹 | 官方导出（设置 → 数据控制 → 导出数据）。只留 `author.role = user` 的消息，还可以附上上一条 AI 回复末尾的片段作为上下文。文件夹里有多个账号的导出时，按 `user.json` 里的邮箱选一个。 | 只读 |
 | `<库>/.obsidian/plugins/said-today/data.json` | 你的设置、上次跑到哪一天，以及每个日志文件的大小、修改时间和它包含哪些天，用来跳过没变的文件。**这里不存任何原话。** | 读写 |
 
 不往外发任何东西：代码里没有 `fetch`、`requestUrl`、`XMLHttpRequest`，CI 里一旦出现就构建失败。
 
 ## 写成什么样
 
-先是一份索引：当天每段对话一行，带编号、时间段、应用和你发了几条，没有重点被挑中的对话也列上，再忙的一天也能一眼想起来。然后每段对话一个可折叠的 callout，标题先是对话名，再是应用和时间段；里面一句话一条，只有时间和你的原话。开着“带 AI 刚说的那句”时，那句缩进在它回答的那句下面，同一句只出现一次，哪怕你连着回了好几条。过了午夜打的字会标出来。没起名的对话用你在里面说的第一句话的开头几个词，太长的标题会截短。原话里的 `[[链接]]`、`#标签` 和 HTML 都会转义，日记不会凭空多出链接或标签。
+先是一份索引：当天每段对话一行，带编号、时间段、应用和你发了几条，没有重点被挑中的对话也列上，再忙的一天也能一眼想起来。然后每段对话一个可折叠的 callout，标题先是对话名，再是应用和时间段；里面一句话一条，只有时间和你的原话。开启上下文后，即使你连着发了好几条消息，同一条 AI 回复的末尾片段也只显示一次。过了午夜打的字会标出来。没起名的对话用你在里面说的第一句话的开头几个词，太长的标题会截短。原话里的 `[[链接]]`、`#标签` 和 HTML 都会转义，日记不会凭空多出链接或标签。
 
-只用普通 Markdown 和 Obsidian 自带的 callout，换个编辑器、在手机上看都一样。callout 上带着 `said-today` 和应用名两个元数据，Obsidian 本身不理会；装着插件时，插件的样式表靠它给标题上色、收紧间距、把 AI 那句排成正体的浅色小字、按应用换图标。窗格窄的时候，标题和索引会自动换行。
+只用普通 Markdown 和 Obsidian 自带的 callout，换个编辑器、在手机上看都一样。callout 上带着 `said-today` 和应用名两个元数据，Obsidian 本身不理会；装着插件时，插件的样式表靠它给标题上色、收紧间距、把 AI 回复片段排成正体的浅色小字、按应用换图标。窗格窄的时候，标题和索引会自动换行。
 
 ```markdown
 ## Said today
@@ -76,7 +76,7 @@ Said Today 每晚把你今天对本机 Claude Code、Codex 打的字写进当天
 
 1. **设置 → Said Today → Sources。** 打开 Claude Code、Codex 或 ChatGPT。第一次打开任一开关会弹出“读取库外哪些文件夹”的页面，勾选你允许的。在这之前不碰库外任何文件夹；打开之后，每个来源下面显示它的文件夹和找到多少个日志。点 **Review**（或运行命令 **Review folders read outside the vault**）可以再打开那一页。
 2. **When。** 每天几点跑（默认 23:30，Obsidian 开着时）、要不要补漏跑的日子、时区（空着跟系统）、一天从几点开始（默认 04:00，所以凌晨 1 点说的话算前一天晚上）。
-3. **Daily note。** 文件夹、日期格式、模板都取自自带的 **Daily notes** 核心插件。可以指定写在哪个标题下，不指定就在文末加一节 `## Said today`。还有版式（按对话或按时间）、对话是否默认折叠、当天索引、引号、只挑重点还是全部、每天几条、每条最长多少字、要不要带 AI 刚说的那句。
+3. **Daily note。** 文件夹、日期格式、模板都取自自带的 **Daily notes** 核心插件。可以指定写在哪个标题下，不指定就在文末加一节 `## Said today`。还有版式（按对话或按时间）、对话是否默认折叠、当天索引、引号、只挑重点还是全部、每天几条、每条最长多少字、要不要附上上一条 AI 回复末尾的片段。
 4. **Filters。** 要跳过的消息开头、只表示“继续”的回复（不算进重点）、要跳过的会话标题开头，后者用在别人借你的账号跑的会话上。
 5. **Redaction。** 默认开。可以加自己的规则，一行一个正则，也可以写成 `pattern => replacement`。
 
