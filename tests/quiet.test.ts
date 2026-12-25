@@ -224,3 +224,18 @@ test('declined from the status bar with the preview turned off since: still neve
 	await e.until(T(11, '04:10'));
 	assert.ok(!e.note(10).includes('tomato'));
 });
+
+test('a preview left open overnight and past the next run, then written: what came after it was read is offered', async t => {
+	const e = await evening(t, NIGHT);
+	await e.open(T(10, '23:35'));
+	await e.click();
+	await e.until(T(11, '23:45'), 15);
+	assert.deepEqual(e.bar(), ['Said Today: 2 days to preview']);
+	await e.write(e.opened[0]);
+	assert.ok(!e.note(10).includes('before nine'));
+	assert.deepEqual(e.bar(), ['Said Today: 2 days to preview'], 'the 10th again, and the 11th');
+	await e.click();
+	await e.write(e.opened[1]);
+	assert.ok(e.note(10).includes('before nine') && e.note(11).includes('Order the seeds'));
+	assert.deepEqual(e.bar(), []);
+});

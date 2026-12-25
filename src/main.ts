@@ -298,6 +298,9 @@ export default class SaidTodayPlugin extends Plugin {
 					}
 					this.finishScheduledRun(done);
 					this.settle(done, readAt, true);
+					// Left open until its day was over and another had run: look for later words now, no check will.
+					const over = done.find(day => day < this.today() && day === this.today(readAt) && this.progress.open?.day !== day);
+					if (over) await this.finishDay({ day: over, since: readAt, asked: true }).catch(() => this.addReady([over]));
 					await this.saveStore();
 					confirmed = true;
 				}, onClose: () => {
