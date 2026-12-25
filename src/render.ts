@@ -37,10 +37,11 @@ export function resolveQuotes(style: QuoteStyle, language: string): [string, str
 	return /^(zh|ja|ko)\b/i.test(language) ? QUOTE_MARKS.corner : QUOTE_MARKS.none;
 }
 
-/** Sources that could not be read at all; one that was read and had nothing for the day is not listed. */
-export const unread = (r: SourceReport): boolean => r.status === 'missing' || r.status === 'error' || r.status === 'no-account';
+/** Sources that could not be read, or not whole; one that was read and had nothing for the day is not listed. */
+export const unread = (r: SourceReport): boolean => !!r.failed || r.status === 'missing' || r.status === 'error' || r.status === 'no-account';
 
 export function reportReason(r: SourceReport): string {
+	if (r.failed) return `${r.failed} file(s) could not be read`;
 	switch (r.status) {
 		case 'missing': return 'folder not found';
 		case 'empty': return r.detail ?? 'nothing for this day';

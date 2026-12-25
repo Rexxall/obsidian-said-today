@@ -36,6 +36,8 @@ export interface SourceReport {
 	status: SourceStatus;
 	files: number;
 	entries: number;
+	/** Files that could not be read, when the rest could: the day may be missing messages. */
+	failed?: number;
 	detail?: string;
 }
 

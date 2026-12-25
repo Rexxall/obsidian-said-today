@@ -225,5 +225,5 @@ export async function readCodex(root: string, ctx: ParseContext, cache: FileCach
 		}
 	}
 	const status = errors && !utterances.length ? 'error' : utterances.length ? 'ok' : 'empty';
-	return { utterances, report: { source: 'codex', status, files, entries: utterances.length, detail: errors ? `${errors} file(s) could not be read` : undefined } };
+	return { utterances, report: { source: 'codex', status, files, entries: utterances.length, failed: errors || undefined } };
 }

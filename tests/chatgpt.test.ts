@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { collectDays } from '../src/collect';
+import SaidTodayPlugin from '../src/main';
+import { reportReason, unread } from '../src/render';
+import { DEFAULT_SETTINGS } from '../src/settings';
 import { findChatgptExports, parseChatgptConversations, probeChatgpt, readChatgpt } from '../src/sources/chatgpt';
 import { readFileText } from '../src/sources/fsutil';
 import { listZip, readZipEntry } from '../src/sources/zip';
@@ -51,4 +57,37 @@ test('exports are found as folders and ZIPs, and accounts are told apart', () =>
 	assert.deepEqual(bob.utterances.map(x => x.text), ['Bob wrote this']);
 	assert.equal(readChatgpt(path.join(folder, 'nope'), '', ctx(['2026-03-10'])).report.status, 'missing');
 	assert.equal(readChatgpt(fixtures, '', ctx(['2026-03-10'])).report.status, 'empty');
+});
+
+test('an export with an unreadable part is reported, and a section already in the note is not replaced by less', async t => {
+	const folder = mkdtempSync(path.join(tmpdir(), 'said-today-gpt-'));
+	t.after(() => rmSync(folder, { recursive: true, force: true }));
+	const conv = (id: string, text: string) => JSON.stringify([{ id, title: id, mapping: { a: { message: { id: `${id}-m`, author: { role: 'user' }, create_time: Date.parse('2026-03-10T10:00:00Z') / 1000, content: { parts: [text] } } } } }]);
+	const put = (name: string, text: string) => writeFileSync(path.join(folder, name), text);
+	const settings = { ...DEFAULT_SETTINGS, timeZone: 'UTC', pick: 'all' as const, chatgpt: { enabled: true, path: folder, account: '' } };
+	const collect = async (day = '2026-03-10') => (await collectDays([day], settings))[0];
+	put('conversations-000.json', conv('x', 'remember the apples'));
+	put('conversations-001.json', conv('y', 'remember the pears'));
+	assert.equal((await collect()).reports.some(unread), false);
+	for (const [name, broken] of [['conversations-001.json', '['], ['conversations-001.json', '{"error":"not a list"}'], ['later.zip', 'half a download']]) {
+		put('conversations-001.json', conv('y', 'remember the pears'));
+		put(name, broken);
+		const draft = await collect();
+		assert.ok(draft.entries.length >= 1, 'what can be read is still shown');
+		assert.equal(draft.reports.some(unread), true, name);
+		assert.equal(reportReason(draft.reports[0]), '1 file(s) could not be read');
+		assert.equal((await collect('2026-03-12')).reports.some(unread), true, 'also on a day with nothing else');
+	}
+	const plugin = new SaidTodayPlugin({ workspace: {} }, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = { settings: { ...settings, consentVersion: 1, previewBeforeWrite: false } };
+	await plugin.loadStore();
+	let writes = 0;
+	plugin.writeDrafts = d => { writes++; return Promise.resolve(d.map(x => x.day)); };
+	plugin.editedDays = () => Promise.resolve([]);
+	plugin.sectionsNow = days => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+	await plugin.writeDays(['2026-03-10']);
+	assert.equal(writes, 0);
+	plugin.sectionsNow = days => Promise.resolve(Object.fromEntries(days.map(d => [d, null])));
+	await plugin.writeDays(['2026-03-10']);
+	assert.equal(writes, 1, 'a day with no section yet is still written, with the line that says what was not read');
 });

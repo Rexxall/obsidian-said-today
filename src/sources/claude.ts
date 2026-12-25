@@ -326,5 +326,5 @@ export async function readClaude(root: string, ctx: ParseContext, cache: FileCac
 		}
 	}
 	const status = errors && !utterances.length ? 'error' : utterances.length ? 'ok' : 'empty';
-	return { utterances, report: { source: 'claude', status, files, entries: utterances.length, detail: errors ? `${errors} file(s) could not be read` : undefined } };
+	return { utterances, report: { source: 'claude', status, files, entries: utterances.length, failed: errors || undefined } };
 }
