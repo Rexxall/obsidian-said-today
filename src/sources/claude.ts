@@ -145,7 +145,7 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 			const rec = parseLine(lastAssistantLine);
 			lastAssistantText = rec ? textOf(rec.message?.content).text : '';
 		}
-		return assistantContext(lastAssistantText);
+		return { context: assistantContext(lastAssistantText), reply: lastAssistantText };
 	};
 
 	const push = (at: number, day: string, rawText: string, hasImageHint: boolean) => {
@@ -153,7 +153,7 @@ export async function parseClaudeLines(lines: AsyncIterable<string> | Iterable<s
 		const hasImage = cleaned.hasImage || hasImageHint;
 		if (!cleaned.text && !hasImage) return;
 		const text = hasImage ? `${cleaned.text} ${IMAGE_NOTE}`.trim() : cleaned.text;
-		out.push({ source: 'claude', at, day, time: clockTime(at, ctx.zone), sessionId: info.sessionId, sessionTitle: '', text, context: context(), hasImage, cut: cleaned.cut });
+		out.push({ source: 'claude', at, day, time: clockTime(at, ctx.zone), sessionId: info.sessionId, sessionTitle: '', text, ...context(), hasImage, cut: cleaned.cut });
 	};
 
 	for await (const line of lines) {

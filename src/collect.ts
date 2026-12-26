@@ -1,4 +1,4 @@
-import { limitLength, oneLine, shortContext } from './clean';
+import { flatContext, limitLength, oneLine, oneLineMapped, shortContext } from './clean';
 import { diaryDay, resolveZone } from './days';
 import { dedupe } from './dedupe';
 import { pickHighlights } from './highlights';
@@ -39,8 +39,10 @@ export function activeRules(settings: Pick<CollectSettings, 'redact' | 'customRe
 
 /** Your words on one line, redacted. A long message is redacted before it is shortened, so the cut never leaves half a secret. */
 function redactWords(u: Utterance, rules: RedactionRule[]): { text: string; marks: Array<[number, number]>; count: number } {
-	if (!u.cut) return redact(oneLine(u.text), rules);
-	const full = redact(oneLine(u.cut.full), rules);
+	const original = u.cut ? u.cut.full : u.text;
+	const line = oneLineMapped(original);
+	const full = redact(line.text, rules, false, { original, lo: line.lo, hi: line.hi });
+	if (!u.cut) return full;
 	const end = full.after(oneLine(u.cut.kept).length);
 	const marks = full.marks.filter(([start]) => start < end);
 	return { text: full.text.slice(0, end) + u.text.slice(u.cut.kept.length), marks, count: marks.length };
@@ -56,9 +58,10 @@ export function toEntry(u: Utterance, rules: RedactionRule[], maxChars: number, 
 	}
 	const shown = kept < full.text.length ? `${full.text.slice(0, kept)}…` : full.text;
 	const marks = full.marks.filter(([start]) => start < kept).map(([start, end]): [number, number] => [start, Math.min(end, kept)]);
-	const context = redact(u.context, rules, true);
+	const reply = u.reply ? flatContext(u.reply) : null;
+	const context = redact(u.context, rules, true, reply?.text === u.context ? { original: u.reply ?? '', lo: reply.lo, hi: reply.hi } : undefined);
 	const short = shortContext(context.text, context.marks);
-	return { ...u, shown, marks, contextShown: short.text, redactions: full.count + short.count, nextDay: diaryDay(u.at, zone, 0) !== u.day };
+	return { ...u, reply: undefined, shown, marks, contextShown: short.text, redactions: full.count + short.count, nextDay: diaryDay(u.at, zone, 0) !== u.day };
 }
 
 function excluded(u: Utterance, prefixes: string[]): boolean {
@@ -75,7 +78,7 @@ export function summarize(ofDay: Utterance[], rules: RedactionRule[], maxChars: 
 		if (list) list.push(u); else groups.set(key, [u]);
 	}
 	return Array.from(groups.values()).map(list => {
-		const first = toEntry(list[0], rules, maxChars, zone);
+		const first = toEntry({ ...list[0], context: '', reply: undefined }, rules, maxChars, zone);
 		const last = list[list.length - 1];
 		return {
 			source: first.source,

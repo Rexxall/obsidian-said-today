@@ -24,6 +24,8 @@ export interface Utterance {
 	text: string;
 	/** What the assistant had just said before this, already shortened. */
 	context: string;
+	/** `context` before its marks were dropped and its lines joined; redaction reads it, then it is let go. */
+	reply?: string;
 	hasImage: boolean;
 	/** Set when `text` is only the start of a longer message. */
 	cut?: Cut;

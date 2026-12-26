@@ -92,11 +92,57 @@ function cutTo(s: string, max: number, note: string, hasImage: boolean): Cleaned
 	return { text: kept + note, hasImage, cut: { kept, full: s.slice(0, max + CUT_MARGIN) } };
 }
 
+/**
+ * A text after replacements, and where each position of the original text went. A position inside a replaced part
+ * goes to where the replacement starts in `lo` and to where it ends in `hi`, so a range never comes out narrower.
+ */
+export interface Mapped { text: string; lo: Uint32Array; hi: Uint32Array }
+
+function mapped(original: string, steps: Array<[RegExp, (groups: string[]) => string]>): Mapped {
+	let text = original;
+	const lo = Uint32Array.from({ length: original.length + 1 }, (_, i) => i);
+	const hi = lo.slice();
+	for (const [pattern, replacement] of steps) {
+		const toLo = new Uint32Array(text.length + 1), toHi = new Uint32Array(text.length + 1);
+		let out = '';
+		let at = 0;
+		const copy = (end: number) => {
+			for (let k = at; k < end; k++) toLo[k] = toHi[k] = out.length + k - at;
+			out += text.slice(at, end);
+		};
+		for (const m of text.matchAll(pattern)) {
+			const start = m.index ?? 0;
+			copy(start);
+			const before = out.length;
+			out += replacement(m);
+			toLo.fill(before, start, start + m[0].length);
+			toHi.fill(out.length, start, start + m[0].length);
+			toHi[start] = before;
+			at = start + m[0].length;
+		}
+		copy(text.length);
+		toLo[text.length] = toHi[text.length] = out.length;
+		for (let i = 0; i <= original.length; i++) { lo[i] = toLo[lo[i]]; hi[i] = toHi[hi[i]]; }
+		text = out;
+	}
+	return { text, lo, hi };
+}
+
+/** What the assistant said last, flattened to one line. */
+export function flatContext(text: string): Mapped {
+	return mapped(text || '', [
+		[/```[\s\S]*?```/g, () => ' '],
+		// Markdown marks go; an underscore inside a word stays, so keys such as ghp_… and github_pat_… reach redaction whole.
+		[/[#*`>|]+/g, () => ' '],
+		[/(^|[^\w])_+|_+(?=[^\w]|$)/g, m => `${m[1] ?? ''} `],
+		[/\s+/g, () => ' '],
+		[/^\s+|\s+$/g, () => ''],
+	]);
+}
+
 /** The tail of what the assistant said last, flattened to one line. */
 export function assistantContext(text: string, max = Infinity): string {
-	let t = (text || '').replace(/```[\s\S]*?```/g, ' ');
-	// Markdown marks go; an underscore inside a word stays, so keys such as ghp_… and github_pat_… reach redaction whole.
-	t = t.replace(/[#*`>|]+/g, ' ').replace(/(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1 ').replace(/\s+/g, ' ').trim();
+	let t = flatContext(text).text;
 	// Only a generous cut here: the short one comes after redaction (see shortContext), so a cut never separates a
 	// password from the word that marks it.
 	if (t.length > max) t = `…${t.slice(-max).replace(/^\S*\s+/, '')}`;
@@ -118,7 +164,11 @@ export function shortContext(text: string, marks: Array<[number, number]> = [], 
 
 /** Collapses an utterance to one line for a list item. */
 export function oneLine(text: string): string {
-	return text.replace(/\r?\n+/g, ' ／ ').trim();
+	return oneLineMapped(text).text;
+}
+
+export function oneLineMapped(text: string): Mapped {
+	return mapped(text, [[/\r?\n+/g, () => ' ／ '], [/^\s+|\s+$/g, () => '']]);
 }
 
 /** Cuts to `max` characters, counting by code point so emoji and CJK are not split. */

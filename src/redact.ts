@@ -195,14 +195,21 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 	return spans;
 }
 
-/** `text` with each run of Markdown marks and underscores as one space; `from`/`to` give each character's place in `text`. */
-function flatten(text: string): { text: string; from: number[]; to: number[] } {
+/**
+ * `text` with each run of Markdown marks and underscores as one space; `from`/`to` give each character's place in `text`.
+ * With `edges`, only runs next to a space or an end of the text: the marks around a value go, the ones inside it stay.
+ */
+function flatten(text: string, edges = false): { text: string; from: number[]; to: number[] } {
 	let out = '';
 	const from: number[] = [], to: number[] = [];
 	for (let k = 0; k < text.length;) {
 		if (/[#*`>|_]/.test(text[k])) {
 			let e = k;
 			while (e < text.length && /[#*`>|_]/.test(text[e])) e++;
+			if (edges && k > 0 && e < text.length && !/\s/.test(text[k - 1]) && !/\s/.test(text[e])) {
+				for (; k < e; k++) { out += text[k]; from.push(k); to.push(k + 1); }
+				continue;
+			}
 			out += ' '; from.push(k); to.push(e); k = e;
 		} else { out += text[k]; from.push(k); to.push(k + 1); k++; }
 	}
@@ -239,9 +246,10 @@ function clausePunctuation(text: string, s: Span, last: number, k: number): bool
 /**
  * What to take out of `text`. With the built-in rules on, nothing is taken out less than 0.3.0 or 0.4.0 took out:
  * the characters their rules would have removed are removed too; only a closing bracket that ends a Markdown link
- * is left to the link. Each stretch of removed characters gets one placeholder.
+ * is left to the link. Each stretch of removed characters gets one placeholder. What the rules find in the message as
+ * typed, before its lines were joined and its marks dropped, is taken out of `text` too.
  */
-function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] {
+function plan(text: string, rules: RedactionRule[], assistant: boolean, typed?: Typed): Span[] {
 	const spans = matchSpans(text, rules);
 	if (!rules.includes(BUILTIN_RULES[0])) return spans.sort((a, b) => a.start - b.start);
 	// Your own rules also see the text whole: a built-in match must not cut "password=.*" short.
@@ -276,6 +284,23 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 		}
 		// A rule written with spaces can come before one that matched the original spelling.
 		if (assistant) spans.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+		// A value in bold or code after its label, with such marks inside it as well.
+		const edges = flatten(text, true);
+		if (edges.text !== text && edges.text !== flat.text) for (const s of matchSpans(edges.text, BUILTIN_RULES)) {
+			for (let k = s.secret; k < s.end; k++) for (let o = edges.from[k]; o < edges.to[k]; o++) if (!closesLink(text, o)) removed[o] = guarded[o] = 1;
+		}
+	}
+	// Kept apart from `spans`: a placeholder found in `text` itself is preferred.
+	const asTyped: Span[] = [];
+	if (typed && typed.original !== text) {
+		for (const s of plan(typed.original, rules, assistant)) {
+			const secret = typed.lo[s.secret], end = typed.hi[s.end];
+			// Found in a part that was dropped, such as a code block: nothing of it is left to hide.
+			if (!text.slice(secret, end).trim()) continue;
+			asTyped.push({ ...s, start: secret, secret, end });
+			removed.fill(1, secret, end);
+			if (!s.custom) guarded.fill(1, secret, end);
+		}
 	}
 	const out: Span[] = [];
 	for (let k = 0; k < text.length; k++) {
@@ -283,7 +308,8 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 		let e = k;
 		while (e < text.length && removed[e]) e++;
 		// The placeholder of today's rule that removed part of this stretch, so it still says what was there.
-		const own = spans.find(s => s.secret >= k && s.end <= e && s.secret < s.end);
+		const within = (s: Span) => s.secret >= k && s.end <= e && s.secret < s.end;
+		const own = spans.find(within) ?? asTyped.find(within);
 		// A custom placeholder may repeat what it matched ("$1"). Over a secret a built-in or earlier rule hides, it
 		// gives way to [removed]; elsewhere it still goes through the built-in rules.
 		const covers = own?.custom && (guarded.subarray(own.secret, own.end).includes(1) || own.captures?.some(([a, b]) => {
@@ -294,17 +320,20 @@ function plan(text: string, rules: RedactionRule[], assistant: boolean): Span[] 
 				&& (s.order !== own.order || s.secret !== own.secret || s.end !== own.end));
 		}));
 		const mask = !own || covers ? '[removed]' : own.custom ? redact(own.mask, BUILTIN_RULES).text : own.mask;
-		out.push({ start: k, secret: k, end: e, mask });
+		out.push({ start: k, secret: k, end: e, mask, custom: !!own?.custom && !covers });
 		k = e;
 	}
 	return out;
 }
 
-export function redact(text: string, rules: RedactionRule[], assistant = false): Redacted {
+/** The message as typed, and where each of its positions is in the text to redact. */
+export interface Typed { original: string; lo: ArrayLike<number>; hi: ArrayLike<number> }
+
+export function redact(text: string, rules: RedactionRule[], assistant = false, typed?: Typed): Redacted {
 	const marks: Array<[number, number]> = [];
 	let out = '';
 	let at = 0;
-	const spans = plan(text, rules, assistant);
+	const spans = plan(text, rules, assistant, typed);
 	for (const s of spans) {
 		out += text.slice(at, s.secret);
 		marks.push([out.length, out.length + s.mask.length]);

@@ -237,3 +237,30 @@ test('a conversation left out by title stays out when its log is so long that th
 	assert.deepEqual(draft.entries.map(e => e.shown), ['words in Garden']);
 	assert.deepEqual(draft.conversations?.map(c => c.sessionTitle), ['Garden']);
 });
+
+test('a password on the next line, or with Markdown marks inside, is hidden whole although the line is flattened for display', () => {
+	const show = (text: string, reply = '') => {
+		const e = toEntry(u({ text, context: assistantContext(reply), reply }), activeRules({ redact: true, customRedactions: ['ACME#\\d+ => [ticket]'] }), 0);
+		return reply ? e.contextShown : e.shown;
+	};
+	assert.equal(show('password:\ntomato2026\nkeep it'), 'password: ／ [removed] ／ keep it');
+	assert.equal(show('密码：\r\nTomato2026'), '密码： ／ [removed]');
+	assert.equal(show('API key:\n\nabcd1234efgh5678'), 'API key: ／ [removed]');
+	assert.equal(show('**Password:** `Ab#9x!k2` ok'), '**Password:** `[removed]` ok');
+	const said = (reply: string) => show('ok', reply);
+	assert.equal(said('Your password is Kiwi#7*blue|moon now'), 'Your password is [removed] now');
+	assert.equal(said('**Password:** `Ab#9x!k2` works'), 'Password: [removed] works');
+	assert.equal(said('**Password:**\n\n    Tom`ato#2026\n\nDone.'), 'Password: [removed] Done.');
+	assert.equal(said('See ACME#42 for it'), 'See [ticket] for it', 'your own rules see the marks too');
+	const numbered = 'All *good*: Customer_42981 is in.';
+	assert.equal(toEntry(u({ context: assistantContext(numbered), reply: numbered }), activeRules({ redact: true, customRedactions: ['Customer_(\\d+) => [id $1]'] }), 0).contextShown, 'All good : [id 42981] is in.');
+	// What is dropped from the line leaves no placeholder behind.
+	assert.equal(said('Run this:\n```\nmail bob@example.org\n```\nand **wait**.'), 'Run this: and wait .');
+	assert.equal(toEntry(u({ text: 'x', context: 'a', reply: 'a' }), activeRules({ redact: true, customRedactions: [] }), 0).reply, undefined);
+});
+
+test('a long message with the password on the next line is hidden across the cut too', () => {
+	const cleaned = cleanUserText(`${'x '.repeat(744)}password:\ncorrect-horse-battery-staple${' y'.repeat(700)}`);
+	const e = toEntry(u({ ...cleaned }), activeRules({ redact: true, customRedactions: [] }), 0);
+	assert.ok(!/correct|horse/.test(e.shown), e.shown.slice(-80));
+});
