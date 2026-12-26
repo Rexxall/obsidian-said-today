@@ -150,7 +150,7 @@ export default class SaidTodayPlugin extends Plugin {
 			'Said Today の設定ファイル（data.json）を読み込めないため、初期設定を表示し、収集を止めています。上書きする前にコピーを残します。',
 		), 10000);
 		this.dataUnreadable = read.state === 'unreadable';
-		this.useStore(read.state === 'ok' ? read.data as Partial<Store> : null);
+		this.useStore(read.state === 'ok' ? read.data : null);
 		if (read.state === 'ok' && migrateSettings(this.settings, read.data)) await this.saveStore();
 	}
 
@@ -185,7 +185,7 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		this.dataUnreadable = false;
 		if (found.state === 'ok') {
-			this.useStore(found.data as Partial<Store>);
+			this.useStore(found.data);
 			this.settingTab?.update();
 			new Notice(t(
 				'The settings file of Said Today can be read again. Your saved settings are back; please make your last change once more.',
