@@ -294,18 +294,19 @@ export function probeClaude(root: string): ClaudeProbe {
 }
 
 export async function readClaude(root: string, ctx: ParseContext, cache: FileCache = NO_CACHE): Promise<{ utterances: Utterance[]; report: SourceReport }> {
-	if (!isDirectory(root)) return { utterances: [], report: { source: 'claude', status: 'missing', files: 0, entries: 0 } };
+	let errors = 0;
+	const unreadable = () => { errors++; };
+	if (!isDirectory(root, unreadable)) return { utterances: [], report: { source: 'claude', status: errors ? 'error' : 'missing', files: 0, entries: 0 } };
 	const earliest = Math.min(...Array.from(ctx.days, d => dayRange(d, ctx.zone, ctx.dayStartHour)[0]));
 	const utterances: Utterance[] = [];
 	let files = 0;
-	let errors = 0;
-	for (const project of listDir(root)) {
+	for (const project of listDir(root, unreadable)) {
 		const dir = path.join(root, project);
-		if (!isDirectory(dir)) continue;
-		for (const name of listDir(dir)) {
+		if (!isDirectory(dir, unreadable)) continue;
+		for (const name of listDir(dir, unreadable)) {
 			if (!name.endsWith('.jsonl')) continue;
 			const file = path.join(dir, name);
-			const stat = statOrNull(file);
+			const stat = statOrNull(file, unreadable);
 			if (!stat) continue;
 			// A log is appended as the session runs, so a file untouched since before the day began cannot hold that day.
 			if (stat.mtime < earliest) continue;

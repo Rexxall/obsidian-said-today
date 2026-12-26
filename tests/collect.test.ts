@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { TestContext, test } from 'node:test';
 import path from 'node:path';
 import { assistantContext, cleanUserText, oneLine } from '../src/clean';
 import { CollectSettings, activeRules, buildDrafts, collectDays, toEntry } from '../src/collect';
+import { unread } from '../src/render';
 import { Utterance } from '../src/types';
 
 const fixtures = process.env.FIXTURES as string;
@@ -178,4 +181,40 @@ test('a long message is redacted before it is cut, so half a private key or pass
 	const plain = 'word\n'.repeat(700);
 	assert.equal(shown(plain).shown, `${oneLine(plain.slice(0, 1500).trimEnd())}… [cut]`);
 	assert.equal(shown(plain, 40).shown, `${oneLine(plain).slice(0, 40).trimEnd()}…`);
+});
+
+/** A folder of made-up logs whose permissions a test can take away; given back before it is deleted. */
+function lockable(t: TestContext): { dir: string; lock: (p: string) => void } {
+	const dir = mkdtempSync(path.join(tmpdir(), 'said-today-locked-'));
+	const locked: string[] = [];
+	t.after(() => { for (const p of locked.reverse()) chmodSync(p, 0o700); rmSync(dir, { recursive: true, force: true }); });
+	return { dir, lock: p => { locked.push(p); chmodSync(p, 0o000); } };
+}
+
+test('a folder that exists but cannot be listed is reported as not read, never as a day without messages', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+	const day = '2026-03-10';
+	const off = { enabled: false, path: '' };
+	const only = async (over: Partial<CollectSettings>) => (await collectDays([day], settings({ claude: off, codex: off, chatgpt: { ...off, account: '' }, ...over })))[0].reports[0];
+	const { dir, lock } = lockable(t);
+	const make = (...parts: string[]) => { const p = path.join(dir, ...parts); mkdirSync(p, { recursive: true }); return p; };
+
+	const project = make('claude', 'garden');
+	assert.equal(unread(await only({ claude: { enabled: true, path: path.join(dir, 'claude') } })), false, 'an empty folder is simply empty');
+	lock(project);
+	assert.equal(unread(await only({ claude: { enabled: true, path: path.join(dir, 'claude') } })), true, 'a project folder');
+	lock(make('claude-root'));
+	assert.equal(unread(await only({ claude: { enabled: true, path: path.join(dir, 'claude-root') } })), true, 'the root');
+
+	make('codex', 'sessions');
+	assert.equal(unread(await only({ codex: { enabled: true, path: path.join(dir, 'codex') } })), false, 'days without a folder are normal');
+	lock(make('codex', 'sessions', '2026', '03'));
+	const codex = await only({ codex: { enabled: true, path: path.join(dir, 'codex') } });
+	assert.deepEqual([codex.status, codex.failed], ['error', 1]);
+
+	lock(make('gpt'));
+	assert.equal(unread(await only({ chatgpt: { enabled: true, path: path.join(dir, 'gpt'), account: '' } })), true);
+	writeFileSync(path.join(make('claude-file', 'garden'), 's.jsonl'), '{}\n');
+	utimesSync(path.join(dir, 'claude-file', 'garden', 's.jsonl'), Date.parse('2026-03-10T12:00:00Z') / 1000, Date.parse('2026-03-10T12:00:00Z') / 1000);
+	lock(path.join(dir, 'claude-file', 'garden', 's.jsonl'));
+	assert.equal(unread(await only({ claude: { enabled: true, path: path.join(dir, 'claude-file') } })), true, 'a log');
 });

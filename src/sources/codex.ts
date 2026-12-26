@@ -146,19 +146,22 @@ export async function parseCodexLines(lines: AsyncIterable<string>, fileLabel: s
 const isRollout = (name: string) => /^rollout-.*\.jsonl(\.zst)?$/.test(name);
 
 /** The log files that could hold the given days: those days' folders plus the look-back window. */
-export function codexCandidateFiles(root: string, days: Set<string>): string[] {
+export function codexCandidateFiles(root: string, days: Set<string>, onUnreadable?: () => void): string[] {
 	const sorted = Array.from(days).sort();
 	if (!sorted.length) return [];
 	const out = new Set<string>();
 	const sessions = path.join(root, 'sessions');
 	const archived = path.join(root, 'archived_sessions');
-	const archivedNames = isDirectory(archived) ? listDir(archived).filter(isRollout) : [];
+	const archivedNames = isDirectory(archived, onUnreadable) ? listDir(archived, onUnreadable).filter(isRollout) : [];
 	const last = sorted[sorted.length - 1];
+	// Reported once for the whole tree: a folder that cannot be opened fails for every day below it.
+	let blocked = false;
+	const unreadable = () => { if (!blocked) onUnreadable?.(); blocked = true; };
 	for (let day = sorted[0]; day <= last; day = addDays(day, 1)) {
 		for (let back = 0; back <= CODEX_LOOKBACK_DAYS; back++) {
 			const d = addDays(day, -back);
 			const dir = path.join(sessions, d.slice(0, 4), d.slice(5, 7), d.slice(8, 10));
-			for (const name of listDir(dir)) if (isRollout(name)) out.add(path.join(dir, name));
+			for (const name of listDir(dir, unreadable)) if (isRollout(name)) out.add(path.join(dir, name));
 			for (const name of archivedNames) if (name.startsWith(`rollout-${d}T`)) out.add(path.join(archived, name));
 		}
 	}
@@ -197,14 +200,16 @@ export function probeCodex(root: string): CodexProbe {
 }
 
 export async function readCodex(root: string, ctx: ParseContext, cache: FileCache = NO_CACHE): Promise<{ utterances: Utterance[]; report: SourceReport }> {
-	if (!isDirectory(path.join(root, 'sessions')) && !isDirectory(path.join(root, 'archived_sessions'))) {
-		return { utterances: [], report: { source: 'codex', status: 'missing', files: 0, entries: 0 } };
+	let errors = 0;
+	const unreadable = () => { errors++; };
+	const hasSessions = isDirectory(path.join(root, 'sessions'), unreadable);
+	if (!hasSessions && !isDirectory(path.join(root, 'archived_sessions'))) {
+		return { utterances: [], report: { source: 'codex', status: errors ? 'error' : 'missing', files: 0, entries: 0 } };
 	}
 	const utterances: Utterance[] = [];
 	let files = 0;
-	let errors = 0;
-	for (const file of codexCandidateFiles(root, ctx.days)) {
-		const stat = statOrNull(file);
+	for (const file of codexCandidateFiles(root, ctx.days, unreadable)) {
+		const stat = statOrNull(file, unreadable);
 		if (!stat) continue;
 		if (unchangedAndIrrelevant(cache.get(file), stat.mtime, stat.size, ctx.days)) continue;
 		files++;

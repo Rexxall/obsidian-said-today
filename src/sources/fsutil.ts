@@ -18,27 +18,36 @@ export function shortenHome(p: string): string {
 	return p.startsWith(home) ? `~${p.slice(home.length)}` : p;
 }
 
-export function statOrNull(p: string): { isDirectory: boolean; isFile: boolean; mtime: number; size: number } | null {
+/** Whether a failed read means the file or folder is not there, rather than there but not readable. */
+function isAbsent(error: unknown): boolean {
+	const code = (error as { code?: unknown } | null)?.code;
+	return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/** `onUnreadable` hears of something that exists but cannot be read: that is not the same as nothing there. */
+export function statOrNull(p: string, onUnreadable?: () => void): { isDirectory: boolean; isFile: boolean; mtime: number; size: number } | null {
 	try {
 		const s = fs.statSync(p);
 		return { isDirectory: s.isDirectory(), isFile: s.isFile(), mtime: s.mtimeMs, size: s.size };
-	} catch {
+	} catch (error) {
+		if (!isAbsent(error)) onUnreadable?.();
 		return null;
 	}
 }
 
-export function isDirectory(p: string): boolean {
-	return !!statOrNull(p)?.isDirectory;
+export function isDirectory(p: string, onUnreadable?: () => void): boolean {
+	return !!statOrNull(p, onUnreadable)?.isDirectory;
 }
 
-export function isFile(p: string): boolean {
-	return !!statOrNull(p)?.isFile;
+export function isFile(p: string, onUnreadable?: () => void): boolean {
+	return !!statOrNull(p, onUnreadable)?.isFile;
 }
 
-export function listDir(p: string): string[] {
+export function listDir(p: string, onUnreadable?: () => void): string[] {
 	try {
 		return fs.readdirSync(p);
-	} catch {
+	} catch (error) {
+		if (!isAbsent(error)) onUnreadable?.();
 		return [];
 	}
 }

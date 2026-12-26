@@ -93,7 +93,7 @@ export interface ChatgptExport {
 const isConversationsFile = (name: string) => /^conversations(-\d+)?\.json$/.test(path.basename(name));
 
 function exportFromFolder(dir: string, onUnreadable: () => void): ChatgptExport | null {
-	const names = listDir(dir);
+	const names = listDir(dir, onUnreadable);
 	const conversationFiles = names.filter(isConversationsFile).sort();
 	if (!conversationFiles.length) return null;
 	const read = (name: string) => readFileText(path.join(dir, name));
@@ -139,7 +139,7 @@ export function findChatgptExports(folder: string, onUnreadable: () => void = ()
 	for (const name of listDir(folder)) {
 		if (name.startsWith('.')) continue;
 		const full = path.join(folder, name);
-		if (isDirectory(full)) {
+		if (isDirectory(full, onUnreadable)) {
 			const e = exportFromFolder(full, onUnreadable);
 			if (e) out.push(e);
 		} else if (name.toLowerCase().endsWith('.zip') && isFile(full)) {
@@ -160,8 +160,8 @@ export function probeChatgpt(folder: string): ChatgptProbe {
 
 /** `account` empty: all exports when they belong to one account, none when several accounts are mixed. */
 export function readChatgpt(folder: string, account: string, ctx: ParseContext): { utterances: Utterance[]; report: SourceReport; accounts: string[] } {
-	if (!isDirectory(folder)) return { utterances: [], report: { source: 'chatgpt', status: 'missing', files: 0, entries: 0 }, accounts: [] };
 	let errors = 0;
+	if (!isDirectory(folder, () => { errors++; })) return { utterances: [], report: { source: 'chatgpt', status: errors ? 'error' : 'missing', files: 0, entries: 0 }, accounts: [] };
 	const exports = findChatgptExports(folder, () => { errors++; });
 	const accounts = Array.from(new Set(exports.map(e => e.email).filter(Boolean))).sort();
 	const wanted = account.trim().toLowerCase();
