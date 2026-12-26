@@ -113,7 +113,7 @@ export function buildDrafts(days: string[], utterances: Utterance[], reports: So
 }
 
 export async function collectDays(days: string[], settings: CollectSettings, cache: FileCache = NO_CACHE): Promise<DayDraft[]> {
-	const ctx: ParseContext = { days: new Set(days), zone: resolveZone(settings.timeZone), dayStartHour: settings.dayStartHour, skipPrefixes: settings.skipPrefixes };
+	const ctx: ParseContext = { days: new Set(days), zone: resolveZone(settings.timeZone), dayStartHour: settings.dayStartHour, skipPrefixes: settings.skipPrefixes, needTitles: settings.excludeTitles.some(Boolean) };
 	const utterances: Utterance[] = [];
 	const reports: SourceReport[] = [];
 	for (const source of SOURCE_IDS) {

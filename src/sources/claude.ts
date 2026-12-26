@@ -280,6 +280,17 @@ export function titleBefore(file: string, end: number): string {
 	return '';
 }
 
+/** The latest title anywhere before byte `end`, however far back, letting the window paint in between. */
+async function anyTitleBefore(file: string, end: number): Promise<string> {
+	// Each stretch overlaps the one after it, so a title record cut in two by a boundary is still read whole.
+	for (let stop = end; stop > 0; stop -= TITLE_LOOKBACK - PROBE_BYTES) {
+		const title = titleBefore(file, stop + PROBE_BYTES);
+		if (title) return title;
+		await yieldToUi();
+	}
+	return '';
+}
+
 export interface ClaudeProbe { exists: boolean; files: number }
 
 export function probeClaude(root: string): ClaudeProbe {
@@ -317,7 +328,8 @@ export async function readClaude(root: string, ctx: ParseContext, cache: FileCac
 				const start = seekOffset(file, stat.size, earliest);
 				const parsed = await parseClaudeLines(readLines(file, start), { sessionId: name.replace(/\.jsonl$/, ''), projectLabel: projectLabel(project) }, ctx);
 				// The title may sit in the part skipped: look back from the start for the latest one.
-				const title = parsed.title || (start > 0 ? titleBefore(file, start) : '');
+				const search = ctx.needTitles && parsed.utterances.length ? anyTitleBefore : titleBefore;
+				const title = parsed.title || (start > 0 ? await search(file, start) : '');
 				for (const u of parsed.utterances) u.sessionTitle = title;
 				utterances.push(...parsed.utterances);
 				cache.set(file, { mtime: stat.mtime, size: stat.size, days: Array.from(parsed.daysInFile), partial: start > 0 || undefined });

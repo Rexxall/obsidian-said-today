@@ -218,3 +218,22 @@ test('a folder that exists but cannot be listed is reported as not read, never a
 	lock(path.join(dir, 'claude-file', 'garden', 's.jsonl'));
 	assert.equal(unread(await only({ claude: { enabled: true, path: path.join(dir, 'claude-file') } })), true, 'a log');
 });
+
+test('a conversation left out by title stays out when its log is so long that the title is far back', async t => {
+	const { dir } = lockable(t);
+	const pad = 'z'.repeat(20_000);
+	const at = (d: number, h: number) => `2026-03-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00.000Z`;
+	const log = (title: string) => {
+		const lines = [JSON.stringify({ type: 'custom-title', customTitle: title })];
+		for (let d = 1; d <= 9; d++) for (let i = 0; i < 150; i++) lines.push(`{"type":"progress","timestamp":"${at(d, 3)}","data":"${pad}"}`);
+		lines.push(JSON.stringify({ type: 'user', timestamp: at(10, 3), message: { content: `words in ${title}` } }));
+		for (let i = 0; i < 100; i++) lines.push(`{"type":"progress","timestamp":"${at(10, 4)}","data":"${pad}"}`);
+		return `${lines.join('\n')}\n`;
+	};
+	mkdirSync(path.join(dir, 'p'));
+	writeFileSync(path.join(dir, 'p', 'a.jsonl'), log('Private diary'));
+	writeFileSync(path.join(dir, 'p', 'b.jsonl'), log('Garden'));
+	const [draft] = await collectDays(['2026-03-10'], settings({ claude: { enabled: true, path: dir }, chatgpt: { enabled: false, path: '', account: '' }, excludeTitles: ['private'] }));
+	assert.deepEqual(draft.entries.map(e => e.shown), ['words in Garden']);
+	assert.deepEqual(draft.conversations?.map(c => c.sessionTitle), ['Garden']);
+});

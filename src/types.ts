@@ -85,4 +85,6 @@ export interface ParseContext {
 	zone: string;
 	dayStartHour: number;
 	skipPrefixes: string[];
+	/** Conversations are left out by title: a long log is then searched to its start for one before it counts as untitled. */
+	needTitles?: boolean;
 }
