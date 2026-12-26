@@ -238,3 +238,11 @@ test('a private key with no end line in short lines; a length after "key is" or 
 	assert.equal(run('-----BEGIN PRIVATE KEY----- ／ YWJjZGVm ／ MTIzNDU2 ／ thanks').text, '[private key removed] ／ thanks');
 	for (const said of ['The API key is 32-character-long.', 'The token is 32-characters long.', 'the secret key is 256-bit-encrypted now']) assert.equal(run(said).text, said);
 });
+
+test('a long word without @ passes through every rule quickly, and an address inside long text is still hidden', () => {
+	const word = 'q'.repeat(20_000);
+	const t0 = performance.now();
+	assert.equal(redact(word, BUILTIN_RULES, true).text, word);
+	assert.ok(performance.now() - t0 < 1_000, `${(performance.now() - t0).toFixed(0)} ms`);
+	assert.equal(redact(`${'q'.repeat(300)} bob@example.org ${'q'.repeat(300)}`, BUILTIN_RULES).text, `${'q'.repeat(300)} [email] ${'q'.repeat(300)}`);
+});

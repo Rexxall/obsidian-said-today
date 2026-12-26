@@ -163,11 +163,18 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 		let flags = rule.pattern.flags;
 		if (!flags.includes('g')) flags += 'g';
 		if (custom && /\$\d/.test(rule.replacement) && !flags.includes('d')) flags += 'd';
+		// Avoid retrying long uninterrupted words from every possible offset.
+		// All three built-in versions require a literal @. Custom rules are untouched.
+		const email = !custom && rule.id === 'email' && rule.pattern.source.startsWith('[A-Za-z0-9._%+-]+@');
 		const re = new RegExp(rule.pattern.source, flags);
 		const next: Array<[number, number]> = [];
 		for (const [from, to] of free) {
 			const part = text.slice(from, to);
 			let last = 0;
+			if (email && !part.includes('@')) {
+				next.push([from, to]);
+				continue;
+			}
 			for (const m of part.matchAll(re)) {
 				const at = m.index ?? 0;
 				if (!m[0] || (rule.accept && !rule.accept(m[0]))) continue;
