@@ -508,3 +508,27 @@ test('markers that are only shown stay yours: in a code block of a list item, or
 		`It starts at ${START_MARK} here.\n\nmy own words\n\nIt ends at ${END_MARK} there.`,
 	]) assert.equal(applyBlock(`${note}\n`, v2, ''), `${note}\n\n${v2}\n`, note);
 });
+
+test('an example of the section in a closed code block stays yours, with words in it too', () => {
+	const v2 = `${START_MARK}\nv2\n${END_MARK}`;
+	for (const note of [
+		`\`\`\`html\n${START_MARK}\nyour words appear here\n${END_MARK}\n\`\`\``,
+		`\`\`\`\n${START_MARK}\nyour words appear here\n${END_MARK}\n\`\`\`\n\n\`\`\`\nnever closed`,
+		`~~~~\n${START_MARK}\nyour words appear here\n${END_MARK}\n~~~~`,
+		`- \`\`\`md\n  ${START_MARK}\n  your words appear here\n  ${END_MARK}\n  \`\`\``,
+	]) {
+		assert.equal(extractBlock(note), null, note);
+		assert.equal(applyBlock(`${note}\n`, v2, ''), `${note}\n\n${v2}\n`, note);
+	}
+});
+
+test('a conversation missing from the index counts as lost, also when another one makes up for its messages', () => {
+	const index = (...rows: string[]) => `${START_MARK}\n> [!abstract|said-today index]+ ${rows.length} conversations · 4 messages\n${rows.map((r, i) => `> ${i + 1}. ${r}`).join('\n')}\n${END_MARK}`;
+	const pump = '**10:00 – 10:05** Pump · *Codex · 2 messages*';
+	const beds = '**11:00** Beds · *Codex · 2 messages*';
+	const other = '**09:00** Pump · *Claude Code · 2 messages*';
+	assert.equal(losesMessages(index(pump, other), index(beds, other), ['codex']), true);
+	assert.equal(losesMessages(index(pump), index('**12:00** Pump · *Codex · 2 messages*'), ['codex']), true, 'another conversation of the same name');
+	assert.equal(losesMessages(index(pump), index('**10:00** Pump · *Codex · 1 message*', beds), ['codex']), true);
+	assert.equal(losesMessages(index(pump, other), index(beds, '**10:00 – 12:00** Pump · *Codex · 3 messages*'), ['codex']), false);
+});

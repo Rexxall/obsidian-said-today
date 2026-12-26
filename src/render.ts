@@ -333,8 +333,7 @@ function blockRange(note: string): [number, number] | null {
 		if (mark) fences++;
 		if (fence) {
 			fenced.push([at, at + line.length]);
-			// Inside a list item the closing fence is indented with the item's text.
-			if (mark && !mark[1].trim() && mark[1].length <= indent + 3 && mark[2][0] === fence[0] && mark[2].length >= fence.length && !mark[3].trim()) fence = '';
+			if (mark && closesFence(mark, fence, indent)) fence = '';
 		} else if (mark && !(mark[2][0] === '`' && mark[3].includes('`'))) {
 			fence = mark[2];
 			indent = mark[1].length;
@@ -353,10 +352,22 @@ function blockRange(note: string): [number, number] | null {
 	return onlyPair(note, fenced, fences % 2 === 1);
 }
 
+/** The line right above `start` opens a code block and the line right below `end` closes it. */
+function fillsCodeBlock(note: string, start: number, end: number): boolean {
+	const before = note.slice(0, start).split('\n');
+	const above = FENCE.exec(before[before.length - 2] ?? '');
+	const below = FENCE.exec(note.slice(end).split('\n')[1] ?? '');
+	return !!above && !!below && closesFence(below, above[2], above[1].length);
+}
+
+/** Inside a list item the closing fence is indented with the item's text. */
+const closesFence = (mark: RegExpExecArray, fence: string, indent: number): boolean =>
+	!mark[1].trim() && mark[1].length <= indent + 3 && mark[2][0] === fence[0] && mark[2].length >= fence.length && !mark[3].trim();
+
 /**
  * The note's only pair of markers, when the rules above did not find it: it follows a code fence that was never
  * closed, or words of yours on the same line. Without it a second section would be written next to the first.
- * A pair named in a sentence, or an empty one shown in a code block, is still the user's text.
+ * A pair named in a sentence, one that fills a code block, or an empty one in a code block is still the user's text.
  */
 function onlyPair(note: string, fenced: Array<[number, number]>, unbalanced: boolean): [number, number] | null {
 	const start = note.indexOf(START_MARK);
@@ -366,6 +377,7 @@ function onlyPair(note: string, fenced: Array<[number, number]>, unbalanced: boo
 	const lineStart = note.lastIndexOf('\n', end) + 1;
 	const endLeads = lineStart + markerLead(note.slice(lineStart, end + END_MARK.length)) === end;
 	if (note[start - 1] === '`' || !(empty || (endLeads && lineStart > start))) return null;
+	if (fillsCodeBlock(note, start, end + END_MARK.length)) return null;
 	if (empty && !unbalanced && fenced.some(([from, to]) => start >= from && start < to)) return null;
 	return [start, end + END_MARK.length];
 }
