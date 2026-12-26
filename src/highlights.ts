@@ -18,7 +18,8 @@ const DECIDE = /就这样|就这么|就用|改成|换成|决定|定了|按这个
 const FEEL = /喜欢|不错|好看|难看|丑|烦|讨厌|满意|失望|舒服|别扭|难用|好用|太.{1,4}了|感觉|我觉得|我想要|我希望|希望|我要的是|我需要|其实|关键是|\blove\b|\bhate\b|like (it|this|that)|ugly|annoying|i want|i wish|i think|i feel|i prefer|好き|嫌い|いい感じ|微妙|と思う|ほしい/i;
 const QUESTION = /[?？]|吗|呢|为啥|为什么|怎么|什么|咋|哪|是不是|能不能|会不会|有没有|^(why|how|what|which|should|could|can|is|are|does|do)\b|なぜ|どう|ですか|かな/i;
 
-const URLS_ONLY = /^(\s*(https?:\/\/\S+|\/))+\s*$/;
+/** Nothing but links and slashes. Checked word by word: one pattern over many links tries every way of splitting them. */
+const urlsOnly = (s: string) => s.split(/\s+/).filter(Boolean).every(word => /^\/*(?:https?:\/\/\S+)?$/.test(word));
 const COMMAND = /^(\$ |> |--?[A-Za-z][\w-]*(\s|=|$)|(npm|npx|pnpm|yarn|git|cd|ls|python3?|node|brew|curl|open|cat)\s|[~/][^\s]*$|\/[\w:.-]+(\s|$))/;
 
 /** At most this many highlights from one conversation, so one long session does not fill the day. */
@@ -50,7 +51,7 @@ export function highlightScore(text: string, extraAcks: string[] = []): number |
 	if (!plain) return null;
 	const acks = new Set([...BUILTIN_ACKS, ...extraAcks].map(bare).filter(Boolean));
 	if (parts.every(part => acks.has(bare(part)))) return null;
-	if (URLS_ONLY.test(plain)) return null;
+	if (urlsOnly(plain)) return null;
 	if (plain.startsWith('#') || plain.includes('[long pasted material cut]')) return null;
 	const typed = plain.split(PASTED_NOTE).join(' ').trim();
 	if (!typed || COMMAND.test(typed)) return null;

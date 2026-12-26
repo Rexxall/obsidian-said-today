@@ -84,3 +84,12 @@ test('a label before a number does not make two messages', () => {
 	const u = (at: number, text: string, sessionId: string) => ({ source: 'claude' as const, at, day: '2026-03-10', time: '10:00', sessionId, sessionTitle: sessionId, text, context: '', hasImage: false });
 	assert.equal(pickHighlights([u(1, 'Remember to check port: 80', 'a'), u(2, 'Remember to check port:80', 'b')], 10, []).length, 1);
 });
+
+test('many links followed by words are scored at once; links alone are still no highlight', () => {
+	const links = Array.from({ length: 40 }, (_, i) => `https://example.org/page-${i}/`).join(' ');
+	const t0 = performance.now();
+	assert.notEqual(highlightScore(`${links} remember to read these`), null);
+	assert.ok(performance.now() - t0 < 200);
+	assert.equal(highlightScore(links), null);
+	assert.equal(highlightScore('/https://example.org/a\nhttps://example.org/b /'), null);
+});
