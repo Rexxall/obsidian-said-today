@@ -7,7 +7,7 @@ import { readDataFile, setAside } from './dataFile';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal, PreviewOptions } from './previewModal';
-import { RenderOptions, applyBlock, extractBlock, fingerprint, isEmptyBlock, renderBlock, resolveQuotes, unread } from './render';
+import { RenderOptions, applyBlock, extractBlock, fingerprint, isEmptyBlock, losesMessages, renderBlock, resolveQuotes, unread } from './render';
 import { sampleDrafts } from './sample';
 import { MAX_CATCH_UP_DAYS, OpenDay, Scheduler, awaitingPreview } from './scheduler';
 import { CONSENT_VERSION, DEFAULT_SETTINGS, SaidTodaySettingTab, SaidTodaySettings, mergeSettings, migrateSettings } from './settings';
@@ -415,8 +415,15 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		// Without a preview there is no one to ask, so a section that may hold your edits is left alone.
 		if (edited.length) this.noticeSkipped(edited);
-		// A source that could not be read would drop its messages from a section already there: keep that section.
-		const unreadable = drafts.filter(d => d.reports.some(unread) && seen[d.day] !== null && seen[d.day] !== NO_NOTE && seen[d.day] !== EMPTY_SECTION).map(d => d.day);
+		// A source that could not be read would drop its messages from a section already there: keep that section, unless
+		// it holds nothing that would be lost.
+		const unreadable: string[] = [];
+		for (const d of drafts) {
+			const sources = d.reports.filter(unread).map(r => r.source);
+			if (!sources.length || seen[d.day] === null || seen[d.day] === NO_NOTE || seen[d.day] === EMPTY_SECTION) continue;
+			const old = await this.sectionText(d.day);
+			if (old === null || losesMessages(old, renderBlock(d, this.renderOptions('')), sources)) unreadable.push(d.day);
+		}
 		if (unreadable.length) new Notice(t(
 			`Not written: ${unreadable.join(', ')}. A source could not be read, so the section already there was kept rather than written without it.`,
 			`已跳过 ${unreadable.join('、')}：有来源读不到，保留了日记里原有的这一节。`,
@@ -483,6 +490,12 @@ export default class SaidTodayPlugin extends Plugin {
 		const open = !!p.open && days.includes(p.open.day) && !p.open.asked && p.retry?.day !== p.open.day && (offered.includes(p.open.day) || this.settings.previewBeforeWrite);
 		if (open) delete p.open;
 		return !!offered.length || open;
+	}
+
+	/** The section now in a day's note; null when the note or the section does not exist. */
+	async sectionText(day: string): Promise<string | null> {
+		const file = this.app.vault.getFileByPath(dailyNotePath(dailyNoteConfig(this.app), day));
+		return file && extractBlock(await this.app.vault.cachedRead(file));
 	}
 
 	/** The section now in each day's note, as a fingerprint; null where the note or the section does not exist. */

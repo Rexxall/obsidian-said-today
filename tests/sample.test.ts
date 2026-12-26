@@ -175,6 +175,7 @@ test('a source that cannot be read does not replace an existing section, and wri
 		let writes = 0;
 		plugin.writeDrafts = (d: DayDraft[]) => { writes++; return Promise.resolve(d.map(x => x.day)); };
 		plugin.sectionsNow = (days: string[]) => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+		plugin.sectionText = () => Promise.resolve('- **10:00** · Claude Code · Pump — check the pump');
 		plugin.editedDays = () => Promise.resolve([]);
 		await plugin.writeDays([SAMPLE_DAY]);
 		assert.equal(writes, 0, 'kept, not replaced by "nothing found"');
@@ -198,9 +199,13 @@ test('with one of two sources unreadable, a section already there is kept even t
 	let writes = 0;
 	plugin.writeDrafts = (d: DayDraft[]) => { writes++; return Promise.resolve(d.map(x => x.day)); };
 	plugin.sectionsNow = (days: string[]) => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+	plugin.sectionText = () => Promise.resolve('- **10:00** · Codex · Pump — check the pump');
 	plugin.editedDays = () => Promise.resolve([]);
 	await plugin.writeDays([SAMPLE_DAY]);
 	assert.equal(writes, 0);
+	plugin.sectionText = () => Promise.resolve('- **10:00** · Claude Code · Pump — check the pump');
+	await plugin.writeDays([SAMPLE_DAY]);
+	assert.equal(writes, 1, 'it held nothing from the unreadable source: the others are brought up to date');
 });
 
 test('today written from a preview after the run time counts as the day\'s run, across a restart', async () => {

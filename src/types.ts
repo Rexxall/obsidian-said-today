@@ -40,6 +40,8 @@ export interface SourceReport {
 	entries: number;
 	/** Files that could not be read, when the rest could: the day may be missing messages. */
 	failed?: number;
+	/** ChatGPT exports that do not say whose they are, left out because another one does. Nothing went wrong reading them. */
+	leftOut?: number;
 	detail?: string;
 }
 

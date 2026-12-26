@@ -308,3 +308,40 @@ test('a day whose logs could not be read at the run time is completed once they 
 	assert.ok(e.note(10).includes('tomato beds') && !e.note(10).includes('Not read'));
 	assert.equal(e.plugin().progress.pending, undefined);
 });
+
+test('a folder that can never be read does not hold back what you say later elsewhere', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+	for (const layout of ['grouped', 'timeline']) for (const dayIndex of [true, false]) {
+		const e = await evening(t, NIGHT, { previewBeforeWrite: false });
+		await e.open(T(10, '21:00'));
+		Object.assign(e.plugin().settings, { layout, dayIndex });
+		const locked = path.join(e.plugin().settings.claude.path, 'locked');
+		mkdirSync(locked);
+		chmodSync(locked, 0o000);
+		try {
+			await e.until(T(10, '23:45'));
+			assert.ok(e.note(10).includes('tomato beds') && e.note(10).includes('Not read: Claude Code'));
+			await e.until(T(11, '04:10'));
+			assert.ok(e.note(10).includes('drip irrigation') && e.note(10).includes('Always water'), layout);
+		} finally { chmodSync(locked, 0o700); }
+	}
+});
+
+test('a folder that stops being readable after its words were written: they stay in the note', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+	for (const layout of ['grouped', 'timeline']) {
+		const e = await evening(t, NIGHT, { previewBeforeWrite: false });
+		await e.open(T(10, '21:00'));
+		e.plugin().settings.layout = layout as 'grouped' | 'timeline';
+		const other = path.join(e.plugin().settings.claude.path, 'other');
+		mkdirSync(other);
+		writeFileSync(path.join(other, 's2.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(T(10, '20:00')).toISOString(), message: { content: 'Sharpen the pruning shears' } })}\n`);
+		utimesSync(path.join(other, 's2.jsonl'), T(10, '20:00') / 1000, T(10, '20:00') / 1000);
+		await e.until(T(10, '23:45'));
+		const before = e.note(10);
+		assert.ok(before.includes('pruning shears'));
+		chmodSync(other, 0o000);
+		try {
+			await e.until(T(11, '04:10'));
+			assert.equal(e.note(10), before);
+		} finally { chmodSync(other, 0o700); }
+	}
+});

@@ -18,6 +18,15 @@ function previewReason(report: SourceReport): string {
 	return count ? t(reason, `有 ${count} 个文件读取失败`, `${count} 件のファイルを読み込めませんでした`) : reason;
 }
 
+/** ChatGPT exports without an account name, next to one that has it. */
+export function leftOutText(n: number): string {
+	return t(
+		`${n} ChatGPT ${n === 1 ? 'export does' : 'exports do'} not say whose ${n === 1 ? 'it is and was' : 'they are and were'} left out.`,
+		`有 ${n} 份 ChatGPT 导出没写是哪个账号的，没有读取。`,
+		`アカウントが分からない ChatGPT のエクスポート ${n} 件は読み込んでいません。`,
+	);
+}
+
 export type PreviewView = 'note' | 'entries';
 
 export interface PreviewOptions {
@@ -150,6 +159,7 @@ export class PreviewModal extends Modal {
 			const sources = missing.map(r => `${SOURCE_LABEL[r.source]} (${previewReason(r)})`);
 			section.createDiv({ cls: 'said-today-summary', text: t(`Not read: ${sources.join('; ')}`, `未读取：${sources.join('、')}`, `読み込めなかったもの：${sources.join('、')}`) });
 		}
+		for (const { leftOut } of draft.reports) if (leftOut) section.createDiv({ cls: 'said-today-summary', text: leftOutText(leftOut) });
 		if (this.view === 'note' && this.opts.render) {
 			this.renderNote(section, draft);
 			return;

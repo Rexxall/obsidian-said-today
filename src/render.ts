@@ -272,6 +272,41 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	return lines.join('\n');
 }
 
+interface SourceLines { messages: Map<string, number>; conversations: number; total: number; unclear: boolean }
+
+/** What a section written by the plugin holds from one source: its message lines, and its conversations in the index. */
+function sourceLines(block: string, source: SourceReport['source']): SourceLines {
+	const label = SOURCE_LABEL[source];
+	const found: SourceLines = { messages: new Map(), conversations: 0, total: 0, unclear: false };
+	let current = '';
+	for (const line of block.split('\n')) {
+		const callout = /^> \[!abstract\|said-today (\w+)\]/.exec(line);
+		const index = /^> \d+\. .* · \*(.+?) · (\d+) messages?\*$/.exec(line);
+		if (callout) current = callout[1];
+		else if (index) {
+			if (index[1] === label) { found.conversations++; found.total += Number(index[2]); }
+		} else if (/^(?:> )?- \*\*\d\d:\d\d\*\* /.test(line)) {
+			const own = line.startsWith('>') ? current === source : line.replace(/^- \S+ (?:\(next day\) )?· /, '').startsWith(`${label} · `);
+			if (own) found.messages.set(line, (found.messages.get(line) ?? 0) + 1);
+		// The assistant's own lines go with the message under them; anything else naming the source is a layout not known here.
+		} else if (line.includes(label) && !/^(?:- |> - |> {5}- )\*/.test(line) && !line.startsWith('*Not read: ')) found.unclear = true;
+	}
+	return found;
+}
+
+/**
+ * Whether writing `next` over the section `old` would lose something from these sources, which could not be read (whole)
+ * this time. When it would not, the other sources can be brought up to date.
+ */
+export function losesMessages(old: string, next: string, sources: SourceReport['source'][]): boolean {
+	return sources.some(source => {
+		const was = sourceLines(old, source);
+		const now = sourceLines(next, source);
+		return was.unclear || now.conversations < was.conversations || now.total < was.total
+			|| Array.from(was.messages).some(([line, n]) => (now.messages.get(line) ?? 0) < n);
+	});
+}
+
 /** What may stand before a marker or a code fence on its line: list marks and task boxes. */
 const LIST_MARKS = String.raw`(?:(?:[-+*]|\d+[.)])\s+(?:\[.\]\s+)?)*`;
 const FENCE = new RegExp(String.raw`^(\s*${LIST_MARKS})(${'`'}{3,}|~{3,})(.*)$`);

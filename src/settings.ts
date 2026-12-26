@@ -6,6 +6,7 @@ import { isValidClock, isValidZone, resolveZone } from './days';
 import type SaidTodayPlugin from './main';
 import { BUILTIN_RULES, parseCustomRules } from './redact';
 import { Layout, QuoteStyle } from './render';
+import { leftOutText } from './previewModal';
 import { probeChatgpt } from './sources/chatgpt';
 import { probeClaude } from './sources/claude';
 import { probeCodex } from './sources/codex';
@@ -217,7 +218,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 		const allowed = (id: SourceId) => s.consentVersion >= CONSENT_VERSION && s[id].enabled;
 		const claude = allowed('claude') ? probeClaude(expandHome(s.claude.path)) : null;
 		const codex = allowed('codex') ? probeCodex(expandHome(s.codex.path)) : null;
-		const chatgpt = allowed('chatgpt') ? probeChatgpt(expandHome(s.chatgpt.path)) : { exists: false, exports: 0, accounts: [] as string[] };
+		const chatgpt = allowed('chatgpt') ? probeChatgpt(expandHome(s.chatgpt.path)) : { exists: false, exports: 0, accounts: [] as string[], leftOut: 0 };
 		const found = (exists: boolean, n: number, what: 'session logs' | 'exports') => {
 			if (!exists) return t('Folder not found.', '找不到文件夹。', 'フォルダが見つかりません。');
 			return what === 'exports'
@@ -285,7 +286,7 @@ export class SaidTodaySettingTab extends PluginSettingTab {
 					},
 					{
 						name: SOURCE_LABEL.chatgpt,
-						desc: s.chatgpt.path ? `${shortenHome(expandHome(s.chatgpt.path))} · ${allowed('chatgpt') ? found(chatgpt.exists, chatgpt.exports, 'exports') : notYet}` : t('Choose the folder with your exports below.', '请在下方指定存放导出文件的文件夹。', '下の欄でエクスポートを保存したフォルダを指定してください。'),
+						desc: s.chatgpt.path ? `${shortenHome(expandHome(s.chatgpt.path))} · ${allowed('chatgpt') ? found(chatgpt.exists, chatgpt.exports, 'exports') : notYet}${chatgpt.leftOut && !s.chatgpt.account ? ` ${leftOutText(chatgpt.leftOut)}` : ''}` : t('Choose the folder with your exports below.', '请在下方指定存放导出文件的文件夹。', '下の欄でエクスポートを保存したフォルダを指定してください。'),
 						control: { type: 'toggle', key: 'chatgpt.enabled' },
 					},
 					{

@@ -85,6 +85,7 @@ test('an export with an unreadable part is reported, and a section already in th
 	plugin.writeDrafts = d => { writes++; return Promise.resolve(d.map(x => x.day)); };
 	plugin.editedDays = () => Promise.resolve([]);
 	plugin.sectionsNow = days => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+	plugin.sectionText = () => Promise.resolve('- **10:00** · ChatGPT · z — remember the plums');
 	await plugin.writeDays(['2026-03-10']);
 	assert.equal(writes, 0);
 	plugin.sectionsNow = days => Promise.resolve(Object.fromEntries(days.map(d => [d, null])));
@@ -107,8 +108,12 @@ test('an export that does not say whose it is never mixes with a known account',
 	assert.equal(read().report.failed, undefined);
 	put('named', 'mine', '{"email":"alice@example.com"}');
 	assert.deepEqual(read().utterances.map(u => u.text), ['mine']);
-	assert.equal(read().report.failed, 2);
+	assert.equal(read().report.failed, undefined, 'left out, not unreadable: the day is whole');
+	assert.equal(unread(read().report), false);
+	assert.equal(read().report.leftOut, 2);
+	assert.equal(probeChatgpt(folder).leftOut, 2);
 	put('two', 'damaged', '{');
 	assert.deepEqual(read().utterances.map(u => u.text), ['mine']);
-	assert.equal(read().report.failed, 2);
+	assert.equal(read().report.failed, 1, 'a damaged user.json could not be read');
+	assert.equal(read().report.leftOut, 2);
 });

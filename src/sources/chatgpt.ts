@@ -151,12 +151,13 @@ export function findChatgptExports(folder: string, onUnreadable: () => void = ()
 	return out;
 }
 
-export interface ChatgptProbe { exists: boolean; exports: number; accounts: string[] }
+export interface ChatgptProbe { exists: boolean; exports: number; accounts: string[]; leftOut?: number }
 
 export function probeChatgpt(folder: string): ChatgptProbe {
 	if (!isDirectory(folder)) return { exists: false, exports: 0, accounts: [] };
 	const exports = findChatgptExports(folder);
-	return { exists: true, exports: exports.length, accounts: Array.from(new Set(exports.map(e => e.email).filter(Boolean))).sort() };
+	const accounts = Array.from(new Set(exports.map(e => e.email).filter(Boolean))).sort();
+	return { exists: true, exports: exports.length, accounts, leftOut: accounts.length === 1 ? exports.filter(e => !e.email).length : 0 };
 }
 
 /** `account` empty: all exports when they belong to one account, none when several accounts are mixed; exports that do not say whose they are count only when none does. */
@@ -169,12 +170,10 @@ export function readChatgpt(folder: string, account: string, ctx: ParseContext):
 	let chosen = exports;
 	if (wanted) chosen = exports.filter(e => e.email === wanted);
 	else if (accounts.length > 1) return { utterances: [], report: { source: 'chatgpt', status: 'no-account', files: 0, entries: 0, detail: 'several accounts found; choose one in settings' }, accounts };
-	// One account is known, but an export without a readable user.json may be someone else's: it is left out and reported.
-	else if (accounts.length === 1) {
-		chosen = exports.filter(e => e.email);
-		// A damaged user.json has been counted already.
-		errors = Math.max(errors, exports.length - chosen.length);
-	}
+	// One account is known, but an export without a readable user.json may be someone else's: it is left out, and said
+	// apart from what could not be read, so the day does not count as incomplete.
+	else if (accounts.length === 1) chosen = exports.filter(e => e.email);
+	const leftOut = wanted ? 0 : exports.length - chosen.length;
 	if (!exports.length && !errors) return { utterances: [], report: { source: 'chatgpt', status: 'empty', files: 0, entries: 0, detail: 'no export found in the folder' }, accounts };
 	const seen = new Set<string>();
 	const utterances: Utterance[] = [];
@@ -190,5 +189,5 @@ export function readChatgpt(folder: string, account: string, ctx: ParseContext):
 		}
 	}
 	const status = errors && !utterances.length ? 'error' : utterances.length ? 'ok' : 'empty';
-	return { utterances, report: { source: 'chatgpt', status, files: chosen.length, entries: utterances.length, failed: errors || undefined }, accounts };
+	return { utterances, report: { source: 'chatgpt', status, files: chosen.length, entries: utterances.length, failed: errors || undefined, ...(leftOut ? { leftOut } : {}) }, accounts };
 }
