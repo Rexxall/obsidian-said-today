@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assistantContext } from '../src/clean';
+import { toEntry } from '../src/collect';
 import { BUILTIN_RULES, luhn, parseCustomRules, redact } from '../src/redact';
 
 const run = (text: string) => redact(text, BUILTIN_RULES);
@@ -245,4 +247,20 @@ test('a long word without @ passes through every rule quickly, and an address in
 	assert.equal(redact(word, BUILTIN_RULES, true).text, word);
 	assert.ok(performance.now() - t0 < 1_000, `${(performance.now() - t0).toFixed(0)} ms`);
 	assert.equal(redact(`${'q'.repeat(300)} bob@example.org ${'q'.repeat(300)}`, BUILTIN_RULES).text, `${'q'.repeat(300)} [email] ${'q'.repeat(300)}`);
+});
+
+test('a long word next to an @ in a code block is checked in well under a second, and addresses are still found', () => {
+	const long = 'deadbeef01'.repeat(1_500);
+	for (const body of [`${long} x@y`, `${long}@y`, `x@${long}`, `${long} mail bob@example.org`]) {
+		const text = `look\n\`\`\`\n${body}\n\`\`\`\nok`;
+		const u = { source: 'claude' as const, at: 1, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: '', text, context: assistantContext(text), reply: text, hasImage: false };
+		const t0 = performance.now();
+		const e = toEntry(u, BUILTIN_RULES, 0);
+		assert.ok(performance.now() - t0 < 1_000, `${(performance.now() - t0).toFixed(0)} ms`);
+		assert.ok(!e.shown.includes('bob@example.org'));
+	}
+	for (const [text, want] of [
+		['a@b@c.org', 'a@[email]'], ['a@b.com-d@e.org', '[email]'], ['a@b.com@c.org', '[email]@c.org'],
+		['@x.org a@i.png b@i.png.org', '@x.org a@i.png [email]'], ['x+y%z@q-r.co.uk.', '[email].'],
+	]) assert.equal(redact(text, BUILTIN_RULES).text, want);
 });

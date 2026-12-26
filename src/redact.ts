@@ -153,6 +153,27 @@ function expand(replacement: string, match: RegExpMatchArray, from: number, capt
  *  `secret`..`end` is taken out and `mask` put in its place. */
 interface Span { start: number; secret: number; end: number; mask: string; custom?: boolean; captures?: Array<[number, number]>; rule?: string; order?: number }
 
+/**
+ * The matches of an email rule, the same ones `matchAll` finds. Every address ends its first part at an "@", so only the
+ * run of characters before each "@" is tried, from its start: trying every offset of a long hex or base64 word takes
+ * seconds and finds nothing else.
+ */
+function* emailMatches(part: string, pattern: RegExp): Generator<RegExpExecArray> {
+	const re = new RegExp(pattern.source, `${pattern.flags.replace(/[gy]/g, '')}y`);
+	let last = 0;
+	for (let at = part.indexOf('@'); at !== -1;) {
+		let start = at;
+		while (start > last && /[A-Za-z0-9._%+-]/.test(part[start - 1])) start--;
+		re.lastIndex = start;
+		const m = start < at ? re.exec(part) : null;
+		if (m) {
+			yield m;
+			last = start + m[0].length;
+		}
+		at = part.indexOf('@', m ? last : at + 1);
+	}
+}
+
 /** Every match of the rules, applied one after another as before: a rule never looks inside an earlier match. */
 function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 	let free: Array<[number, number]> = [[0, text.length]];
@@ -171,11 +192,7 @@ function matchSpans(text: string, rules: RedactionRule[]): Span[] {
 		for (const [from, to] of free) {
 			const part = text.slice(from, to);
 			let last = 0;
-			if (email && !part.includes('@')) {
-				next.push([from, to]);
-				continue;
-			}
-			for (const m of part.matchAll(re)) {
+			for (const m of email ? emailMatches(part, re) : part.matchAll(re)) {
 				const at = m.index ?? 0;
 				if (!m[0] || (rule.accept && !rule.accept(m[0]))) continue;
 				if (at > last) next.push([from + last, from + at]);
