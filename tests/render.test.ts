@@ -441,3 +441,34 @@ test('a note deleted after the plugin wrote to it is reported before a preview w
 	plugin.progress.written['2026-03-10'] = 'abc';
 	assert.deepEqual(await plugin.editedDays(['2026-03-10']), ['2026-03-10']);
 });
+
+test('markers written in a sentence, in a code block or without their end never widen the section over your words', () => {
+	const block = `${START_MARK}\nv1\n${END_MARK}`;
+	const v2 = `${START_MARK}\nv2\n${END_MARK}`;
+	for (const before of [
+		`The section starts at \`${START_MARK}\` in the file.\n\nmy own words`,
+		`It sits between ${START_MARK} and ${END_MARK} in the file.\n\nmy own words`,
+		`\`\`\`html\n${START_MARK}\n${END_MARK}\n\`\`\`\n\nmy own words`,
+		`${START_MARK}\n\nmy own words`,
+	]) {
+		const note = `${before}\n\n${block}\n\nafter\n`;
+		assert.equal(extractBlock(note), block, before);
+		assert.equal(applyBlock(note, v2, ''), `${before}\n\n${v2}\n\nafter\n`, before);
+		assert.equal(applyBlock(`${before}\n`, v2, ''), `${before}\n\n${v2}\n`, 'without a section, one is added at the end');
+	}
+});
+
+test('an end marker inside your quoted words does not end the section early', () => {
+	const block = renderBlock(draft({ entries: [entry({ shown: `why is ${END_MARK} there` }), entry({ time: '10:01', shown: 'second' })] }), grouped());
+	const note = `a\n\n${block}\n\nb\n`;
+	assert.equal(extractBlock(note), block);
+	assert.equal(applyBlock(note, `${START_MARK}\nnew\n${END_MARK}`, ''), `a\n\n${START_MARK}\nnew\n${END_MARK}\n\nb\n`);
+});
+
+test('template markers still take the section: on one line, indented, in a quote, with CRLF line ends', () => {
+	const v = `${START_MARK}\nv\n${END_MARK}`;
+	assert.equal(applyBlock(`# Day\n${START_MARK}${END_MARK}\nx`, v, ''), `# Day\n${v}\nx`);
+	assert.equal(applyBlock(`# Day\n  ${START_MARK} ${END_MARK} mine\nx`, v, ''), `# Day\n  ${v} mine\nx`);
+	assert.equal(extractBlock(`# Day\r\n${START_MARK}\r\n${END_MARK}\r\nx`), `${START_MARK}\r\n${END_MARK}`);
+	assert.equal(extractBlock(`> ${START_MARK}\n> ${END_MARK}`), `${START_MARK}\n> ${END_MARK}`);
+});

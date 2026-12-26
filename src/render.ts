@@ -272,11 +272,41 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	return lines.join('\n');
 }
 
+/**
+ * Where the section is: from a start marker to the first end marker after it, both at the start of a line, as the
+ * plugin writes them (the end may also follow the start on the same line, as in a template). Markers quoted in a
+ * sentence or shown in a code block are the user's text. A start marker with no end is not a section: with another
+ * start further down, everything in between is the user's too.
+ */
+function blockRange(note: string): [number, number] | null {
+	let start = -1;
+	let fence = '';
+	let at = 0;
+	for (const line of note.split('\n')) {
+		const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+		if (fence) {
+			if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = '';
+		} else if (mark && !(mark[1][0] === '`' && mark[2].includes('`'))) {
+			fence = mark[1];
+		} else {
+			const lead = (/^[\s>]*/.exec(line) as RegExpExecArray)[0].length;
+			let rest = lead;
+			if (line.startsWith(START_MARK, lead)) {
+				start = at + lead;
+				rest = lead + START_MARK.length;
+				rest += line.slice(rest).length - line.slice(rest).trimStart().length;
+			}
+			if (start !== -1 && line.startsWith(END_MARK, rest)) return [start, at + rest + END_MARK.length];
+		}
+		at += line.length + 1;
+	}
+	return null;
+}
+
 /** The block between the markers, markers included, or null when the note has none. */
 export function extractBlock(note: string): string | null {
-	const start = note.indexOf(START_MARK);
-	const end = note.indexOf(END_MARK, start === -1 ? 0 : start);
-	return start !== -1 && end > start ? note.slice(start, end + END_MARK.length) : null;
+	const range = blockRange(note);
+	return range && note.slice(range[0], range[1]);
 }
 
 /** A short fingerprint of a block (FNV-1a), kept to notice later edits; the text itself is never stored. */
@@ -303,11 +333,8 @@ export function parseHeading(setting: string): { text: string; level: number } {
  * otherwise under the chosen heading (created at the end when missing), or at the end.
  */
 export function applyBlock(note: string, block: string, headingSetting: string): string {
-	const start = note.indexOf(START_MARK);
-	const end = note.indexOf(END_MARK, start === -1 ? 0 : start);
-	if (start !== -1 && end !== -1 && end > start) {
-		return note.slice(0, start) + block + note.slice(end + END_MARK.length);
-	}
+	const range = blockRange(note);
+	if (range) return note.slice(0, range[0]) + block + note.slice(range[1]);
 	const heading = parseHeading(headingSetting);
 	const base = note.replace(/\s+$/, '');
 	if (!heading.text) return `${base ? `${base}\n\n` : ''}${block}\n`;
