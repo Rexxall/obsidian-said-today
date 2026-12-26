@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- What you say after the nightly run, until your day ends at 04:00, is now added too. Opening Obsidian after midnight collects the day that is ending.
+- Nothing opens by itself any more: the nightly run and missed days show in the status bar, and the preview opens when you click there.
+- More is redacted: passwords in quotes, private keys that were cut off, Stripe, Hugging Face, npm, GitLab, Groq, xAI, Google OAuth, SendGrid and Telegram bot keys, Slack app tokens and webhooks, Authorization headers, values named like `API_KEY=` or `CLIENT_SECRET=`, and US phone numbers. Long messages are redacted before they are shortened.
+- A short message is no longer dropped because a later one starts with the same words, and the same words on two days stay on both.
+- When part of a ChatGPT export or a log cannot be read, the section says so, and with the preview off the section already in the note is kept.
+
 ## 0.4.2
 
 - **Short passwords are masked again.** A password that ended a clause (`password=7x9;`) could stay in the note.
