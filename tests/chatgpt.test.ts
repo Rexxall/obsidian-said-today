@@ -117,3 +117,28 @@ test('an export that does not say whose it is never mixes with a known account',
 	assert.equal(read().report.failed, 1, 'a damaged user.json could not be read');
 	assert.equal(read().report.leftOut, 2);
 });
+
+test('words of an export that is left out now stay in the note; without any there, the other sources are brought up to date', async t => {
+	const folder = mkdtempSync(path.join(tmpdir(), 'said-today-gpt-left-'));
+	t.after(() => rmSync(folder, { recursive: true, force: true }));
+	const put = (dir: string, text: string, user?: string) => {
+		mkdirSync(path.join(folder, dir), { recursive: true });
+		writeFileSync(path.join(folder, dir, 'conversations.json'), JSON.stringify([{ id: dir, title: dir, mapping: { a: { message: { id: dir, author: { role: 'user' }, create_time: Date.parse('2026-03-10T10:00:00Z') / 1000, content: { parts: [text] } } } } }]));
+		if (user) writeFileSync(path.join(folder, dir, 'user.json'), user);
+	};
+	put('old', 'from the unnamed export');
+	put('named', 'mine', '{"email":"alice@example.com"}');
+	const plugin = new SaidTodayPlugin({ workspace: {} }, { id: 'said-today', version: '0.0.0' });
+	plugin.stored = { settings: { ...DEFAULT_SETTINGS, timeZone: 'UTC', pick: 'all', chatgpt: { enabled: true, path: folder, account: '' }, consentVersion: 1, previewBeforeWrite: false } };
+	await plugin.loadStore();
+	let writes = 0;
+	plugin.writeDrafts = d => { writes++; return Promise.resolve(d.map(x => x.day)); };
+	plugin.editedDays = () => Promise.resolve([]);
+	plugin.sectionsNow = days => Promise.resolve(Object.fromEntries(days.map(d => [d, 'a section written before'])));
+	plugin.sectionText = () => Promise.resolve('> [!abstract|said-today chatgpt]+ old · *ChatGPT · 10:00*\n> - **10:00** from the unnamed export');
+	await plugin.writeDays(['2026-03-10']);
+	assert.equal(writes, 0);
+	plugin.sectionText = () => Promise.resolve('> [!abstract|said-today claude]+ x · *Claude Code · 09:00*\n> - **09:00** hello');
+	await plugin.writeDays(['2026-03-10']);
+	assert.equal(writes, 1);
+});

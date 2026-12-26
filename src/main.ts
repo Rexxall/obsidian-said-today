@@ -415,19 +415,19 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		// Without a preview there is no one to ask, so a section that may hold your edits is left alone.
 		if (edited.length) this.noticeSkipped(edited);
-		// A source that could not be read would drop its messages from a section already there: keep that section, unless
+		// A source that could not be read, or whose export was left out, would drop its messages from a section already there: keep that section, unless
 		// it holds nothing that would be lost.
 		const unreadable: string[] = [];
 		for (const d of drafts) {
-			const sources = d.reports.filter(unread).map(r => r.source);
+			const sources = d.reports.filter(r => unread(r) || r.leftOut).map(r => r.source);
 			if (!sources.length || seen[d.day] === null || seen[d.day] === NO_NOTE || seen[d.day] === EMPTY_SECTION) continue;
 			const old = await this.sectionText(d.day);
 			if (old === null || losesMessages(old, renderBlock(d, this.renderOptions('')), sources)) unreadable.push(d.day);
 		}
 		if (unreadable.length) new Notice(t(
-			`Not written: ${unreadable.join(', ')}. A source could not be read, so the section already there was kept rather than written without it.`,
-			`已跳过 ${unreadable.join('、')}：有来源读不到，保留了日记里原有的这一节。`,
-			`${unreadable.join('、')} は書き込みませんでした。読み込めない対象があるため、既存のセクションをそのままにしました。`,
+			`Not written: ${unreadable.join(', ')}. A source was not read in full, so the section already there was kept rather than written without it.`,
+			`已跳过 ${unreadable.join('、')}：有来源没有读全，保留了日记里原有的这一节。`,
+			`${unreadable.join('、')} は書き込みませんでした。すべては読み込めなかった対象があるため、既存のセクションをそのままにしました。`,
 		), 10000);
 		const kept = drafts.filter(d => !edited.includes(d.day) && !unreadable.includes(d.day));
 		const done = kept.length ? await this.writeDrafts(kept) : [];
