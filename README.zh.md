@@ -38,7 +38,7 @@ Said Today 每晚把你今天对本机 Claude Code、Codex 打的字写进当天
 | `~/.claude/projects/**/*.jsonl` | Claude Code 的会话日志。只留你打的 `user` 记录（加上 AI 干活时你插的话，Claude Code 把它们存成 `queued_command` 附件）；工具结果、系统注入的提醒、压缩摘要、子代理的话都跳过。可以保留上一条 AI 回复末尾的片段作为上下文。 | 只读 |
 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 与 `.jsonl.zst`、`~/.codex/archived_sessions/` | Codex 的会话日志。只读首行 `thread_source: user` 的线程，审查、子代理和 `codex exec` 跑的线程（脚本或别的 AI 派的）不读。压缩日志优先用 Obsidian 内置 Node 的 zstd 解，没有时用打包进来的 [fzstd](https://github.com/101arrowz/fzstd)（MIT）。 | 只读 |
 | 你指定的一个文件夹，放 ChatGPT 导出的 ZIP 或解压后的文件夹 | 官方导出（设置 → 数据控制 → 导出数据）。只留 `author.role = user` 的消息，还可以附上上一条 AI 回复末尾的片段作为上下文。文件夹里有多个账号的导出时，按 `user.json` 里的邮箱选一个。 | 只读 |
-| `<库>/.obsidian/plugins/said-today/data.json` | 你的设置、上次跑到哪一天，以及每个日志文件的大小、修改时间和它包含哪些天，用来跳过没变的文件。**这里不存任何原话。** | 读写 |
+| `<库>/.obsidian/plugins/said-today/data.json` | 你的设置、上次跑到哪一天，以及每个日志文件的大小、修改时间和它包含哪些天，用来跳过没变的文件。**这里不存任何原话。** 文件读不出来时，覆盖前会在旁边留一份副本 `data-unreadable-<日期>.json`。 | 读写 |
 
 不往外发任何东西：代码里没有 `fetch`、`requestUrl`、`XMLHttpRequest`，CI 里一旦出现就构建失败。
 

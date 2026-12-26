@@ -18,7 +18,7 @@ Constraints for anyone changing this repository, coding agents included. The REA
 
 - Nothing is sent anywhere. No network calls, no telemetry, no AI model: highlights come from fixed word rules that run on this computer.
 - Folders outside the vault are read with Node's file system, read-only, and only after the user allows them on the consent page. Do not read a new location without adding it to that page and to the *Files accessed outside your vault* table in the README.
-- The only files the plugin writes are daily notes, plus its own `data.json`. `data.json` never stores message text.
+- The only files the plugin writes are daily notes, plus its own `data.json` (and a copy of it beside it, before a file that cannot be read is replaced). `data.json` never stores message text.
 - In a daily note, only the span between `<!-- said-today:start -->` and `<!-- said-today:end -->` is written, through `vault.process`. The write compares that span with what the plugin last wrote or the preview showed; if the user edited it in between, the day is skipped, not overwritten. Everything outside the markers stays byte for byte.
 - Redaction is on by default and runs before anything is shown or written. Add patterns; do not remove or loosen one.
 

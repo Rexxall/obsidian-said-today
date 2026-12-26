@@ -108,3 +108,55 @@ test('a fresh install gets one ribbon icon to choose sources; a vault that alrea
 	await reading.onload();
 	assert.equal(reading.ribbonIcons.length, 0);
 });
+
+/** data.json as Obsidian hands it over: null without a file, undefined when it cannot be parsed. */
+function onDisk(plugin: SaidTodayPlugin, text: string | null): { files: Map<string, string>; locked: boolean } {
+	const disk = { files: new Map<string, string>(), locked: false };
+	if (text !== null) disk.files.set('plug/data.json', text);
+	(plugin.app as unknown as { vault: unknown }).vault = { configDir: 'cfg', adapter: {
+		exists: async (p: string) => disk.files.has(p),
+		readBinary: async (p: string) => { if (disk.locked) throw new Error('EACCES'); return new TextEncoder().encode(disk.files.get(p)).buffer; },
+		writeBinary: async (p: string, bytes: ArrayBuffer) => { disk.files.set(p, new TextDecoder().decode(bytes)); },
+	} };
+	plugin.loadData = async () => {
+		const now = disk.files.get('plug/data.json');
+		if (now === undefined) return null;
+		try { return disk.locked ? undefined : JSON.parse(now); } catch { return undefined; }
+	};
+	plugin.saveData = async data => { disk.files.set('plug/data.json', JSON.stringify(data)); };
+	return disk;
+}
+const SAVED = JSON.stringify({ settings: { consentVersion: 1, dayIndex: true, customRedactions: ['Project Nimbus'] }, progress: { lastScheduledDay: '2026-03-10', written: { '2026-03-10': 'x' } } });
+
+test('settings that cannot be read are not taken for a first install: the file is copied before a save, or left alone', async t => {
+	t.mock.method(window, 'setTimeout', (run: () => void) => { queueMicrotask(run); return 1; });
+	const load = async (text: string | null, locked = false) => {
+		const plugin = new SaidTodayPlugin(fakeApp().app, { id: 'said-today', version: '0.0.0', dir: 'plug' });
+		const disk = onDisk(plugin, text);
+		disk.locked = locked;
+		await plugin.loadStore();
+		return { plugin, disk };
+	};
+	const half = SAVED.slice(0, 60);
+	const broken = await load(half);
+	assert.equal(broken.disk.files.get('plug/data.json'), half, 'loading changes nothing');
+	await broken.plugin.saveSettings();
+	const copies = [...broken.disk.files].filter(([name]) => name.includes('unreadable'));
+	assert.deepEqual(copies.map(([, text]) => text), [half]);
+	assert.equal(JSON.parse(broken.disk.files.get('plug/data.json') ?? '').settings.consentVersion, 0);
+
+	const locked = await load(SAVED, true);
+	await locked.plugin.saveSettings();
+	assert.deepEqual([...locked.disk.files], [['plug/data.json', SAVED]], 'neither read nor copied: left alone');
+
+	const synced = await load(half);
+	synced.disk.files.set('plug/data.json', SAVED);
+	await synced.plugin.saveSettings();
+	assert.deepEqual([...synced.disk.files], [['plug/data.json', SAVED]], 'whole again: read, not written over');
+	assert.deepEqual(synced.plugin.settings.customRedactions, ['Project Nimbus']);
+	assert.equal(synced.plugin.progress.lastScheduledDay, '2026-03-10');
+
+	const fresh = await load(null);
+	await fresh.plugin.saveSettings();
+	assert.deepEqual([...fresh.disk.files.keys()], ['plug/data.json']);
+});

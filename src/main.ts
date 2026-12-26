@@ -3,6 +3,7 @@ import { t } from './i18n';
 import { collectDays } from './collect';
 import { ConsentModal } from './consentModal';
 import { dailyNoteConfig, dailyNotePath, ensureDailyNote } from './dailyNote';
+import { readDataFile, setAside } from './dataFile';
 import { DateModal } from './dateModal';
 import { addDays, diaryDay, resolveZone } from './days';
 import { PreviewModal, PreviewOptions } from './previewModal';
@@ -69,6 +70,8 @@ export default class SaidTodayPlugin extends Plugin {
 	private choosingSource = false;
 	/** Turned off: a run still reading must not write or save any more. */
 	private unloaded = false;
+	/** data.json is there but could not be read: what is in memory is not what you had, and must not replace it unseen. */
+	private dataUnreadable = false;
 	/** The source dialog saved this day before its first read, so a failed read can undo just that hold. */
 	private firstReadDay?: string;
 	/** Redrawn whenever the folder page saves, wherever that page was opened from. */
@@ -113,13 +116,22 @@ export default class SaidTodayPlugin extends Plugin {
 			});
 		}
 		this.showReady();
-		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
+		this.registerInterval(window.setInterval(() => void this.everyMinute(), 60_000));
 		this.app.workspace.onLayoutReady(() => {
 			if (this.unloaded) return;
 			// Cleared on unload, so a plugin turned off in the first seconds reads and writes nothing afterwards.
 			const timer = window.setTimeout(() => void this.scheduler.start().then(() => this.scheduler.check()), STARTUP_DELAY_MS);
 			this.register(() => window.clearTimeout(timer));
 		});
+	}
+
+	private async everyMinute(): Promise<void> {
+		// Whole again, for example once a sync has finished.
+		if (this.dataUnreadable) {
+			await this.loadStore();
+			if (!this.dataUnreadable) this.settingTab?.update();
+		}
+		await this.scheduler.check();
 	}
 
 	zone(): string {
@@ -131,7 +143,18 @@ export default class SaidTodayPlugin extends Plugin {
 	}
 
 	async loadStore(): Promise<void> {
-		const raw = (await this.loadData()) as Partial<Store> | null;
+		const read = await readDataFile(() => this.loadData(), false);
+		if (read.state === 'unreadable' && !this.dataUnreadable) new Notice(t(
+			'Said Today could not read its settings file (data.json), so its default settings are shown and nothing is collected. A copy of the file is kept before anything is saved over it.',
+			'Said Today 读不出设置文件（data.json），暂时显示默认设置，也不会收集。覆盖它之前会先留一份副本。',
+			'Said Today の設定ファイル（data.json）を読み込めないため、初期設定を表示し、収集を止めています。上書きする前にコピーを残します。',
+		), 10000);
+		this.dataUnreadable = read.state === 'unreadable';
+		this.useStore(read.state === 'ok' ? read.data as Partial<Store> : null);
+		if (read.state === 'ok' && migrateSettings(this.settings, read.data)) await this.saveStore();
+	}
+
+	private useStore(raw: Partial<Store> | null): void {
 		this.settings = mergeSettings(raw?.settings);
 		const p = raw?.progress;
 		this.progress = {
@@ -147,7 +170,32 @@ export default class SaidTodayPlugin extends Plugin {
 		if (Array.isArray(p?.ready)) this.progress.ready = p.ready.filter(day => typeof day === 'string');
 		if (Array.isArray(p?.pending)) this.progress.pending = p.pending.filter(day => typeof day === 'string');
 		if (p?.trimmed && typeof p.trimmed === 'object') this.progress.trimmed = p.trimmed;
-		if (migrateSettings(this.settings, raw)) await this.saveStore();
+	}
+
+	/** Copies an unreadable data.json aside before the first save over it. Returns false when nothing may be saved. */
+	private async mayOverwrite(): Promise<boolean> {
+		const found = await setAside(this.app.vault.adapter, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`, this.today());
+		if (found.state === 'unreadable') {
+			new Notice(t(
+				'Not saved: the settings file of Said Today (data.json) can be neither read nor copied.',
+				'没有保存：Said Today 的设置文件（data.json）既读不出，也无法复制。',
+				'保存していません。Said Today の設定ファイル（data.json）を読み込むこともコピーすることもできません。',
+			), 10000);
+			return false;
+		}
+		this.dataUnreadable = false;
+		if (found.state === 'ok') {
+			this.useStore(found.data as Partial<Store>);
+			this.settingTab?.update();
+			new Notice(t(
+				'The settings file of Said Today can be read again. Your saved settings are back; please make your last change once more.',
+				'Said Today 的设置文件又能读取了，已恢复原来的设置。刚才的改动请再做一次。',
+				'Said Today の設定ファイルを再び読み込めました。保存済みの設定に戻したので、直前の変更をもう一度行ってください。',
+			), 10000);
+			return false;
+		}
+		if (found.state === 'aside' && found.backup) new Notice(t(`The unreadable settings file was kept as ${found.backup}.`, `读不出的设置文件已另存为 ${found.backup}。`, `読み込めなかった設定ファイルを ${found.backup} として残しました。`), 10000);
+		return true;
 	}
 
 	/** The quiet way to say that days are waiting for their preview: a line in the status bar, there until you act on it. */
@@ -215,7 +263,7 @@ export default class SaidTodayPlugin extends Plugin {
 
 	async saveStore(): Promise<void> {
 		// A run that outlives the plugin would put back what was saved before it was turned on again.
-		if (this.unloaded) return;
+		if (this.unloaded || (this.dataUnreadable && !await this.mayOverwrite())) return;
 		this.showReady();
 		// A source turned on in the settings: the first-run icon has done its job.
 		if (this.firstRunIcon && this.hasSourceOn() && !awaitingPreview(this.progress, this.today())) {
