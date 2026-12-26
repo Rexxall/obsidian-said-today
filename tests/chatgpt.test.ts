@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { collectDays } from '../src/collect';
@@ -90,4 +90,25 @@ test('an export with an unreadable part is reported, and a section already in th
 	plugin.sectionsNow = days => Promise.resolve(Object.fromEntries(days.map(d => [d, null])));
 	await plugin.writeDays(['2026-03-10']);
 	assert.equal(writes, 1, 'a day with no section yet is still written, with the line that says what was not read');
+});
+
+test('an export that does not say whose it is never mixes with a known account', t => {
+	const folder = mkdtempSync(path.join(tmpdir(), 'said-today-gpt-mix-'));
+	t.after(() => rmSync(folder, { recursive: true, force: true }));
+	const put = (dir: string, text: string, user?: string) => {
+		mkdirSync(path.join(folder, dir), { recursive: true });
+		writeFileSync(path.join(folder, dir, 'conversations.json'), JSON.stringify([{ id: dir, title: dir, mapping: { a: { message: { id: dir, author: { role: 'user' }, create_time: Date.parse('2026-03-10T10:00:00Z') / 1000, content: { parts: [text] } } } } }]));
+		if (user) writeFileSync(path.join(folder, dir, 'user.json'), user);
+	};
+	const read = () => readChatgpt(folder, '', ctx(['2026-03-10']));
+	put('one', 'from an unnamed export');
+	put('two', 'from another unnamed export');
+	assert.equal(read().utterances.length, 2, 'nothing tells them apart: read as before');
+	assert.equal(read().report.failed, undefined);
+	put('named', 'mine', '{"email":"alice@example.com"}');
+	assert.deepEqual(read().utterances.map(u => u.text), ['mine']);
+	assert.equal(read().report.failed, 2);
+	put('two', 'damaged', '{');
+	assert.deepEqual(read().utterances.map(u => u.text), ['mine']);
+	assert.equal(read().report.failed, 2);
 });

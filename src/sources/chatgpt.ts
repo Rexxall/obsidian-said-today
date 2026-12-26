@@ -158,7 +158,7 @@ export function probeChatgpt(folder: string): ChatgptProbe {
 	return { exists: true, exports: exports.length, accounts: Array.from(new Set(exports.map(e => e.email).filter(Boolean))).sort() };
 }
 
-/** `account` empty: all exports when they belong to one account, none when several accounts are mixed. */
+/** `account` empty: all exports when they belong to one account, none when several accounts are mixed; exports that do not say whose they are count only when none does. */
 export function readChatgpt(folder: string, account: string, ctx: ParseContext): { utterances: Utterance[]; report: SourceReport; accounts: string[] } {
 	let errors = 0;
 	if (!isDirectory(folder, () => { errors++; })) return { utterances: [], report: { source: 'chatgpt', status: errors ? 'error' : 'missing', files: 0, entries: 0 }, accounts: [] };
@@ -168,6 +168,12 @@ export function readChatgpt(folder: string, account: string, ctx: ParseContext):
 	let chosen = exports;
 	if (wanted) chosen = exports.filter(e => e.email === wanted);
 	else if (accounts.length > 1) return { utterances: [], report: { source: 'chatgpt', status: 'no-account', files: 0, entries: 0, detail: 'several accounts found; choose one in settings' }, accounts };
+	// One account is known, but an export without a readable user.json may be someone else's: it is left out and reported.
+	else if (accounts.length === 1) {
+		chosen = exports.filter(e => e.email);
+		// A damaged user.json has been counted already.
+		errors = Math.max(errors, exports.length - chosen.length);
+	}
 	if (!exports.length && !errors) return { utterances: [], report: { source: 'chatgpt', status: 'empty', files: 0, entries: 0, detail: 'no export found in the folder' }, accounts };
 	const seen = new Set<string>();
 	const utterances: Utterance[] = [];
