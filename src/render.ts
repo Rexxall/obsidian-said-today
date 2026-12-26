@@ -272,6 +272,12 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	return lines.join('\n');
 }
 
+/** What may stand before a marker or a code fence on its line: list marks and task boxes. */
+const LIST_MARKS = String.raw`(?:(?:[-+*]|\d+[.)])\s+(?:\[.\]\s+)?)*`;
+const FENCE = new RegExp(String.raw`^(\s*${LIST_MARKS})(${'`'}{3,}|~{3,})(.*)$`);
+const MARKER_LEAD = new RegExp(String.raw`^[\s>]*${LIST_MARKS}`);
+const markerLead = (line: string): number => (MARKER_LEAD.exec(line) as RegExpExecArray)[0].length;
+
 /**
  * Where the section is: from a start marker to the first end marker after it, both at the start of a line, as the
  * plugin writes them (the end may also follow the start on the same line, as in a template). Markers quoted in a
@@ -281,15 +287,22 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 function blockRange(note: string): [number, number] | null {
 	let start = -1;
 	let fence = '';
+	let indent = 0;
+	let fences = 0;
 	let at = 0;
+	const fenced: Array<[number, number]> = [];
 	for (const line of note.split('\n')) {
-		const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+		const mark = FENCE.exec(line);
+		if (mark) fences++;
 		if (fence) {
-			if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = '';
-		} else if (mark && !(mark[1][0] === '`' && mark[2].includes('`'))) {
-			fence = mark[1];
+			fenced.push([at, at + line.length]);
+			// Inside a list item the closing fence is indented with the item's text.
+			if (mark && !mark[1].trim() && mark[1].length <= indent + 3 && mark[2][0] === fence[0] && mark[2].length >= fence.length && !mark[3].trim()) fence = '';
+		} else if (mark && !(mark[2][0] === '`' && mark[3].includes('`'))) {
+			fence = mark[2];
+			indent = mark[1].length;
 		} else {
-			const lead = (/^[\s>]*/.exec(line) as RegExpExecArray)[0].length;
+			const lead = markerLead(line);
 			let rest = lead;
 			if (line.startsWith(START_MARK, lead)) {
 				start = at + lead;
@@ -300,7 +313,24 @@ function blockRange(note: string): [number, number] | null {
 		}
 		at += line.length + 1;
 	}
-	return null;
+	return onlyPair(note, fenced, fences % 2 === 1);
+}
+
+/**
+ * The note's only pair of markers, when the rules above did not find it: it follows a code fence that was never
+ * closed, or words of yours on the same line. Without it a second section would be written next to the first.
+ * A pair named in a sentence, or an empty one shown in a code block, is still the user's text.
+ */
+function onlyPair(note: string, fenced: Array<[number, number]>, unbalanced: boolean): [number, number] | null {
+	const start = note.indexOf(START_MARK);
+	const end = note.indexOf(END_MARK);
+	if (start === -1 || end < start || note.includes(START_MARK, start + 1) || note.includes(END_MARK, end + 1)) return null;
+	const empty = !note.slice(start + START_MARK.length, end).trim();
+	const lineStart = note.lastIndexOf('\n', end) + 1;
+	const endLeads = lineStart + markerLead(note.slice(lineStart, end + END_MARK.length)) === end;
+	if (note[start - 1] === '`' || !(empty || (endLeads && lineStart > start))) return null;
+	if (empty && !unbalanced && fenced.some(([from, to]) => start >= from && start < to)) return null;
+	return [start, end + END_MARK.length];
 }
 
 /** The block between the markers, markers included, or null when the note has none. */

@@ -472,3 +472,39 @@ test('template markers still take the section: on one line, indented, in a quote
 	assert.equal(extractBlock(`# Day\r\n${START_MARK}\r\n${END_MARK}\r\nx`), `${START_MARK}\r\n${END_MARK}`);
 	assert.equal(extractBlock(`> ${START_MARK}\n> ${END_MARK}`), `${START_MARK}\n> ${END_MARK}`);
 });
+
+test('a section is found after a code block in a list, after a fence left open, and behind a list mark', () => {
+	const block = `${START_MARK}\n> - v1\n${END_MARK}`;
+	const v2 = `${START_MARK}\n> - v2\n${END_MARK}`;
+	const empty = `${START_MARK}\n${END_MARK}`;
+	for (const before of [
+		'- ```bash\n  npm test\n  ```',
+		'1. ```bash\n   npm test\n   ```',
+		'- [ ] ```js\n  run()\n  ```',
+		'- outer\n    - ```bash\n      npm test\n      ```',
+		'1. step\n    ```bash\n    npm test\n    ```',
+		'```\nnever closed',
+		'- ```bash\n  never closed',
+		'```\nnever closed\n\n```js\nnever closed either',
+	]) for (const after of ['after', '```js\nrun()\n```', '```\nplain\n```']) {
+		const note = `${before}\n\n${block}\n\n${after}\n`;
+		assert.equal(extractBlock(note), block, note);
+		assert.equal(applyBlock(note, v2, ''), `${before}\n\n${v2}\n\n${after}\n`, note);
+	}
+	for (const [open, close] of [['- ', ''], ['- ', '- '], ['1. ', '   '], ['- [ ] ', '  '], ['Log: ', '']]) {
+		const note = `# Day\n${open}${START_MARK}\nv1\n${close}${END_MARK}\nafter\n`;
+		assert.equal(applyBlock(note, v2, ''), `# Day\n${open}${v2}\nafter\n`, note);
+	}
+	assert.equal(applyBlock(`Log: ${START_MARK}${END_MARK}\nafter\n`, v2, ''), `Log: ${v2}\nafter\n`);
+	assert.equal(applyBlock(`\`\`\`\nnever closed\n\n${empty}\n`, v2, ''), `\`\`\`\nnever closed\n\n${v2}\n`, 'a template section after an open fence');
+});
+
+test('markers that are only shown stay yours: in a code block of a list item, or named in two sentences', () => {
+	const v2 = `${START_MARK}\nv2\n${END_MARK}`;
+	for (const note of [
+		`- \`\`\`html\n  ${START_MARK}\n  ${END_MARK}\n  \`\`\``,
+		`1. step\n    \`\`\`html\n    ${START_MARK}\n    ${END_MARK}\n    \`\`\``,
+		`It starts at \`${START_MARK}\`.\n\nmy own words\n\nIt ends at \`${END_MARK}\`.`,
+		`It starts at ${START_MARK} here.\n\nmy own words\n\nIt ends at ${END_MARK} there.`,
+	]) assert.equal(applyBlock(`${note}\n`, v2, ''), `${note}\n\n${v2}\n`, note);
+});
