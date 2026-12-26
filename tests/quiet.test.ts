@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { TestContext, test } from 'node:test';
@@ -59,6 +59,7 @@ async function evening(t: TestContext, said: Array<[number, string]>, over: Reco
 			await start(stored ?? (plugin ? structuredClone(plugin.stored) : { settings: { consentVersion: 1, timeZone: 'Asia/Tokyo', pick: 'all', claude: { enabled: true, path: dir }, ...over }, progress: { lastScheduledDay } }));
 		},
 		until: async (at: number, step = 5) => { while (now < at) { goto(Math.min(at, now + step * MIN)); await scheduler.check(); } },
+		pass: async (at: number) => { now = at; await scheduler.check(); },
 		bar: () => (plugin.statusBarItems.filter(i => !i.removed).map(i => i.text)),
 		click: async () => { const i = plugin.statusBarItems.find(x => !x.removed); assert.ok(i, 'the status bar shows something to click'); i.click(); await reading; },
 		write: async (modal: PreviewModal) => { const { drafts, opts } = modal as unknown as { drafts: DayDraft[]; opts: PreviewOptions }; await opts.onWrite?.(drafts); modal.onClose(); },
@@ -238,4 +239,72 @@ test('a preview left open overnight and past the next run, then written: what ca
 	await e.write(e.opened[1]);
 	assert.ok(e.note(10).includes('before nine') && e.note(11).includes('Order the seeds'));
 	assert.deepEqual(e.bar(), []);
+});
+
+test('entries left out of a first preview stay out at the run time, with the preview off', async t => {
+	for (const reopened of [false, true]) {
+		const e = await evening(t, NIGHT, { previewBeforeWrite: false });
+		await e.open(T(10, '22:10'));
+		await e.plugin().writeDays(['2026-03-10'], true);
+		const { drafts } = e.opened.at(-1) as unknown as { drafts: DayDraft[] };
+		drafts[0].entries = [];
+		await e.write(e.opened.at(-1)!);
+		const kept = e.note(10);
+		assert.ok(kept.includes('said-today') && !kept.includes('**22:00** Plan the tomato'));
+		// At its run time, or caught up the next morning.
+		if (reopened) await e.open(T(11, '09:00')); else await e.until(T(10, '23:45'));
+		assert.equal(e.note(10), kept);
+		if (reopened) assert.deepEqual(e.bar(), ['Said Today: 2026-03-10 to preview'], 'more was said since: offered, not written');
+		else {
+			assert.deepEqual(e.bar(), [], 'nothing new yet');
+			await e.until(T(11, '04:10'));
+			assert.deepEqual(e.bar(), ['Said Today: 2026-03-10 to preview']);
+			assert.equal(e.note(10), kept);
+		}
+	}
+});
+
+test('a first preview confirmed whole is still brought up to date at the run time', async t => {
+	const e = await evening(t, [NIGHT[0], [T(10, '23:00'), 'Buy a longer hose']], { previewBeforeWrite: false });
+	await e.open(T(10, '22:10'));
+	await e.plugin().writeDays(['2026-03-10'], true);
+	await e.write(e.opened[0]);
+	await e.until(T(10, '23:45'));
+	assert.ok(e.note(10).includes('longer hose'));
+});
+
+test('turned off while the run is reading: nothing is written or saved, and the day is collected the next time it is on', async t => {
+	const e = await evening(t, NIGHT, { previewBeforeWrite: false });
+	await e.open(T(10, '21:00'));
+	await e.until(T(10, '23:25'));
+	const plugin = e.plugin();
+	const before = e.note(10);
+	const editedDays = plugin.editedDays.bind(plugin);
+	let saved: unknown;
+	plugin.editedDays = async (...args) => { const days = await editedDays(...args); plugin.cleanups.forEach(run => run()); saved = plugin.stored; return days; };
+	await e.until(T(10, '23:35'));
+	assert.equal(e.note(10), before);
+	assert.equal(plugin.stored, saved, 'the old copy saves nothing after it was turned off');
+	await e.open(T(10, '23:40'));
+	assert.ok(e.note(10).includes('tomato beds'));
+	assert.equal(e.plugin().progress.pending, undefined);
+});
+
+test('a day whose logs could not be read at the run time is completed once they can be', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+	const e = await evening(t, [NIGHT[0]], { previewBeforeWrite: false });
+	await e.open(T(10, '21:00'));
+	await e.until(T(10, '23:25'));
+	const project = path.join(e.plugin().settings.claude.path, 'demo');
+	chmodSync(project, 0o000);
+	try {
+		await e.pass(T(10, '23:31'));
+		assert.ok(e.note(10).includes('Not read: Claude Code') && !e.note(10).includes('tomato'));
+		await e.pass(T(11, '09:00'));
+		assert.ok(!e.note(10).includes('tomato'));
+	} finally { chmodSync(project, 0o700); }
+	await e.until(T(11, '09:30'));
+	assert.ok(!e.note(10).includes('tomato'), 'tried once a day');
+	await e.until(T(12, '04:10'), 60);
+	assert.ok(e.note(10).includes('tomato beds') && !e.note(10).includes('Not read'));
+	assert.equal(e.plugin().progress.pending, undefined);
 });

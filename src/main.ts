@@ -30,6 +30,10 @@ export interface Progress {
 	open?: OpenDay;
 	/** Days the schedule collected that wait in the status bar for you to open their preview. */
 	ready?: string[];
+	/** Days still to be collected: their run was cut short, or a source that is there could not be read. */
+	pending?: string[];
+	/** Days written from a preview with entries left out, and when they were read: the schedule asks before it writes them again. */
+	trimmed?: Record<string, number>;
 }
 
 interface Store {
@@ -47,6 +51,9 @@ const FILE_CACHE_LIMIT = 4000;
 /** The catch-up reads logs, so it waits this long after the layout is ready; startup itself reads nothing. */
 export const STARTUP_DELAY_MS = 3_000;
 
+/** A source that is there but could not be read, or not whole. A folder that does not exist is for the settings to fix. */
+const partlyRead = (draft: DayDraft): boolean => draft.reports.some(r => !!r.failed || r.status === 'error');
+
 export default class SaidTodayPlugin extends Plugin {
 	settings: SaidTodaySettings = { ...DEFAULT_SETTINGS };
 	progress: Progress = { ...DEFAULT_PROGRESS, files: {}, written: {} };
@@ -60,6 +67,8 @@ export default class SaidTodayPlugin extends Plugin {
 	/** Shown only while days wait for a preview. */
 	private statusBar: HTMLElement | null = null;
 	private choosingSource = false;
+	/** Turned off: a run still reading must not write or save any more. */
+	private unloaded = false;
 	/** The source dialog saved this day before its first read, so a failed read can undo just that hold. */
 	private firstReadDay?: string;
 	/** Redrawn whenever the folder page saves, wherever that page was opened from. */
@@ -84,6 +93,7 @@ export default class SaidTodayPlugin extends Plugin {
 	}
 
 	async onload(): Promise<void> {
+		this.register(() => { this.unloaded = true; });
 		await this.loadStore();
 		this.settingTab = new SaidTodaySettingTab(this);
 		this.addSettingTab(this.settingTab);
@@ -104,10 +114,8 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		this.showReady();
 		this.registerInterval(window.setInterval(() => void this.scheduler.check(), 60_000));
-		let unloaded = false;
-		this.register(() => { unloaded = true; });
 		this.app.workspace.onLayoutReady(() => {
-			if (unloaded) return;
+			if (this.unloaded) return;
 			// Cleared on unload, so a plugin turned off in the first seconds reads and writes nothing afterwards.
 			const timer = window.setTimeout(() => void this.scheduler.start().then(() => this.scheduler.check()), STARTUP_DELAY_MS);
 			this.register(() => window.clearTimeout(timer));
@@ -137,6 +145,8 @@ export default class SaidTodayPlugin extends Plugin {
 		if (Array.isArray(p?.earlierPreviewDays)) this.progress.earlierPreviewDays = p.earlierPreviewDays.filter(day => typeof day === 'string');
 		if (p?.open && typeof p.open.day === 'string' && typeof p.open.since === 'number') this.progress.open = p.open;
 		if (Array.isArray(p?.ready)) this.progress.ready = p.ready.filter(day => typeof day === 'string');
+		if (Array.isArray(p?.pending)) this.progress.pending = p.pending.filter(day => typeof day === 'string');
+		if (p?.trimmed && typeof p.trimmed === 'object') this.progress.trimmed = p.trimmed;
 		if (migrateSettings(this.settings, raw)) await this.saveStore();
 	}
 
@@ -168,6 +178,28 @@ export default class SaidTodayPlugin extends Plugin {
 		this.progress.ready = Array.from(new Set([...this.progress.ready ?? [], ...days])).sort();
 	}
 
+	private dropPending(days: string[]): void {
+		const p = this.progress;
+		if (p.pending) p.pending = p.pending.filter(day => !days.includes(day));
+		if (!p.pending?.length) delete p.pending;
+	}
+
+	/** Tries the pending days again; one whose section is written already waits until every source can be read. */
+	async collectPending(): Promise<void> {
+		const p = this.progress;
+		const today = this.today();
+		const oldest = addDays(today, -MAX_CATCH_UP_DAYS);
+		this.dropPending(p.pending?.filter(day => day < oldest || day > today) ?? []);
+		const days = p.pending?.filter(day => !awaitingPreview(p, day) && !this.previewing.has(day) && p.retry?.day !== day) ?? [];
+		if (!days.length) return;
+		let ready = days;
+		if (!this.settings.previewBeforeWrite) {
+			const drafts = await collectDays(days, this.settings, this.fileCache());
+			ready = drafts.filter(d => !partlyRead(d) || !p.written[d.day]).map(d => d.day);
+		}
+		if (ready.length) await this.writeDays(ready, false, 'schedule');
+	}
+
 	private dropReady(days: string[]): void {
 		if (this.progress.ready) this.progress.ready = this.progress.ready.filter(day => !days.includes(day));
 	}
@@ -182,6 +214,8 @@ export default class SaidTodayPlugin extends Plugin {
 	}
 
 	async saveStore(): Promise<void> {
+		// A run that outlives the plugin would put back what was saved before it was turned on again.
+		if (this.unloaded) return;
 		this.showReady();
 		// A source turned on in the settings: the first-run icon has done its job.
 		if (this.firstRunIcon && this.hasSourceOn() && !awaitingPreview(this.progress, this.today())) {
@@ -195,6 +229,8 @@ export default class SaidTodayPlugin extends Plugin {
 		}
 		const days = Object.keys(this.progress.written).sort();
 		for (const day of days.slice(0, Math.max(0, days.length - WRITTEN_LIMIT))) delete this.progress.written[day];
+		const oldest = addDays(this.today(), -MAX_CATCH_UP_DAYS - 1);
+		for (const day of Object.keys(this.progress.trimmed ?? {})) if (day < oldest) delete this.progress.trimmed?.[day];
 		await this.saveData({ settings: this.settings, progress: this.progress } satisfies Store);
 	}
 
@@ -239,6 +275,7 @@ export default class SaidTodayPlugin extends Plugin {
 	async writeDays(days: string[], forcePreview = false, from?: 'schedule' | 'statusBar'): Promise<string[]> {
 		if (from === 'schedule' && (this.settings.previewBeforeWrite || this.settings.consentVersion < CONSENT_VERSION)) {
 			this.addReady(days.filter(d => !this.previewing.has(d)));
+			this.dropPending(days);
 			await this.saveStore();
 			return days.filter(d => this.previewing.has(d));
 		}
@@ -249,6 +286,10 @@ export default class SaidTodayPlugin extends Plugin {
 		if (!this.hasSourceOn()) {
 			new Notice(t('Turn on at least one source in the plugin settings first.', '请先在插件设置中开启至少一个来源。', 'プラグイン設定で、読み込み元を少なくとも1つ有効にしてください。'));
 			return [];
+		}
+		if (from === 'schedule') {
+			days = await this.askAboutTrimmed(days);
+			if (!days.length) return [];
 		}
 		// Decided once: turning the setting off while the logs are read must not leave days marked as in a preview.
 		const preview = forcePreview || from === 'statusBar' || this.settings.previewBeforeWrite;
@@ -282,19 +323,27 @@ export default class SaidTodayPlugin extends Plugin {
 			return open;
 		}
 		notice.hide();
+		// Turned off meanwhile: left for the next time it is on.
+		const stopped = [...open, ...days];
+		if (this.unloaded) return stopped;
 		let edited: string[];
 		let seen: Record<string, string | null>;
 		try {
 			await this.saveStore();
 			seen = await this.sectionsNow(drafts.map(d => d.day));
 			edited = await this.editedDays(drafts.map(d => d.day), seen);
+			if (this.unloaded) return stopped;
 			if (preview) {
 				let confirmed = false;
+				const listed = new Map(drafts.map(d => [d.day, d.entries.length]));
 				new PreviewModal(this, drafts, { ...this.previewOptions(), edited, onWrite: async d => {
 					const done = await this.writeDrafts(d, seen);
 					for (const day of done) {
 						this.previewWrites.set(day, Date.now());
 						this.releaseFirstPreview(day);
+						const trimmed = d.some(x => x.day === day && x.entries.length < (listed.get(day) ?? 0));
+						if (trimmed) (this.progress.trimmed ??= {})[day] = readAt;
+						else delete this.progress.trimmed?.[day];
 					}
 					this.finishScheduledRun(done);
 					this.settle(done, readAt, true);
@@ -326,8 +375,30 @@ export default class SaidTodayPlugin extends Plugin {
 			`${unreadable.join('、')} は書き込みませんでした。読み込めない対象があるため、既存のセクションをそのままにしました。`,
 		), 10000);
 		const kept = drafts.filter(d => !edited.includes(d.day) && !unreadable.includes(d.day));
-		if (kept.length && this.settle(await this.writeDrafts(kept), readAt, false)) await this.saveStore();
+		const done = kept.length ? await this.writeDrafts(kept) : [];
+		if (this.unloaded) return stopped;
+		const before = JSON.stringify([this.progress.pending, this.progress.trimmed]);
+		const settled = this.settle(done, readAt, false);
+		for (const day of done) delete this.progress.trimmed?.[day];
+		// Read without one of its sources: tried again on later days.
+		const partly = drafts.filter(d => partlyRead(d) && !edited.includes(d.day)).map(d => d.day);
+		this.dropPending(drafts.map(d => d.day).filter(day => !partly.includes(day)));
+		if (from === 'schedule' && partly.length) this.progress.pending = Array.from(new Set([...this.progress.pending ?? [], ...partly])).sort();
+		if (settled || before !== JSON.stringify([this.progress.pending, this.progress.trimmed])) await this.saveStore();
 		return open;
+	}
+
+	/** Takes out the days you wrote with entries left out; with anything new said since, they wait in the status bar. */
+	private async askAboutTrimmed(days: string[]): Promise<string[]> {
+		const trimmed = this.progress.trimmed ?? {};
+		const ask = days.filter(day => trimmed[day] !== undefined && !this.previewing.has(day));
+		if (!ask.length) return days;
+		const drafts = await collectDays(ask, this.settings, this.fileCache());
+		if (this.unloaded) return days;
+		this.addReady(drafts.filter(d => (d.lastAt ?? 0) > trimmed[d.day]).map(d => d.day));
+		this.dropPending(ask);
+		await this.saveStore();
+		return days.filter(day => !ask.includes(day));
 	}
 
 	/** Resolve only the run that overlapped this preview, including the minute before the timer first checks. */
@@ -347,6 +418,7 @@ export default class SaidTodayPlugin extends Plugin {
 		const today = this.today();
 		const waiting = !!p.ready?.some(day => days.includes(day));
 		this.dropReady(days);
+		if (asked) this.dropPending(days);
 		// Its run may have been declined before; now that it is written, what comes later belongs in it too.
 		const day = p.open && days.includes(p.open.day) ? p.open.day : days.includes(today) && p.lastScheduledDay === today ? today : undefined;
 		if (day) p.open = { day, since: readAt, ...(asked || (p.open?.day === day && p.open.asked) ? { asked: true } : {}) };
@@ -358,6 +430,7 @@ export default class SaidTodayPlugin extends Plugin {
 		const p = this.progress;
 		const offered = p.ready?.filter(day => days.includes(day)) ?? [];
 		this.dropReady(days);
+		this.dropPending(days);
 		// A run that found this preview open is still to come (`retry`), and a section written before keeps its later words.
 		const open = !!p.open && days.includes(p.open.day) && !p.open.asked && p.retry?.day !== p.open.day && (offered.includes(p.open.day) || this.settings.previewBeforeWrite);
 		if (open) delete p.open;
@@ -427,6 +500,8 @@ export default class SaidTodayPlugin extends Plugin {
 		const days: string[] = [];
 		const skipped: string[] = [];
 		for (const draft of drafts) {
+			// Turned off during a run. A preview you confirm is still written.
+			if (this.unloaded && !seen) break;
 			const known = this.progress.written[draft.day];
 			const shown = seen?.[draft.day];
 			const exists = !!this.app.vault.getFileByPath(dailyNotePath(cfg, draft.day));

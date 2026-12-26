@@ -14,7 +14,7 @@ export interface OpenDay {
 /** What the scheduler needs from the plugin. */
 export interface ScheduleHost {
 	settings: { runTime: string; dayStartHour?: number; catchUpMissedDays: boolean; consentVersion: number; claude: { enabled: boolean }; codex: { enabled: boolean }; chatgpt: { enabled: boolean } };
-	progress: { lastScheduledDay: string; retry?: { day: string; since: number }; firstPreviewDay?: string; earlierPreviewDays?: string[]; open?: OpenDay };
+	progress: { lastScheduledDay: string; retry?: { day: string; since: number }; firstPreviewDay?: string; earlierPreviewDays?: string[]; open?: OpenDay; pending?: string[] };
 	zone(): string;
 	today(nowMs?: number): string;
 	saveStore(): Promise<void>;
@@ -22,6 +22,8 @@ export interface ScheduleHost {
 	writeDays(days: string[], forcePreview?: boolean, from?: 'schedule'): Promise<string[]>;
 	/** A day has ended: adds what was said after `since`, if anything. */
 	finishDay?(open: OpenDay): Promise<void>;
+	/** Collects again the days in `progress.pending`: their run was cut short, or a source could not be read then. */
+	collectPending?(): Promise<void>;
 	/** Whether a preview of this day was written since `since` (when the run found it open): then that write stands. */
 	writtenInPreview?(day: string, since: number): boolean;
 	/** Whether a preview of this day is open right now. */
@@ -46,9 +48,16 @@ export function missedDays(lastScheduledDay: string, today: string): string[] {
 	return days.slice(-MAX_CATCH_UP_DAYS);
 }
 
+/** These days are being collected; they stay listed until that is done, so an interrupted run is not lost. */
+function addPending(p: ScheduleHost['progress'], days: string[]): void {
+	if (days.length) p.pending = Array.from(new Set([...p.pending ?? [], ...days])).sort();
+}
+
 export class Scheduler {
 	/** Set once the layout is ready; until then the vault may not list every note. */
 	private started = false;
+	/** The day the pending ones were last tried on: once a day, and once after every start. */
+	private pendingTried = '';
 
 	constructor(private host: ScheduleHost) {}
 
@@ -76,13 +85,18 @@ export class Scheduler {
 	/** The end of the last day that ran, and the days since that did not: Obsidian was closed, or the computer asleep. */
 	private async catchUp(nowMs: number): Promise<void> {
 		await this.finish(nowMs);
-		if (!this.host.settings.catchUpMissedDays) return;
 		const today = this.host.today(nowMs);
+		if (this.pendingTried !== today) {
+			this.pendingTried = today;
+			await this.host.collectPending?.();
+		}
+		if (!this.host.settings.catchUpMissedDays) return;
 		const passed = missedDays(this.host.progress.lastScheduledDay, today);
 		if (!passed.length) return;
 		// Days waiting for a preview count as passed too: once you confirm one by hand, no later start writes it again.
 		const missed = passed.filter(day => !awaitingPreview(this.host.progress, day));
 		this.host.progress.lastScheduledDay = addDays(today, -1);
+		addPending(this.host.progress, missed);
 		await this.host.saveStore();
 		if (missed.length) await this.host.writeDays(missed, false, 'schedule');
 	}
@@ -113,6 +127,7 @@ export class Scheduler {
 		this.host.progress.open = written ? { day: today, since: dueAt, asked: true } : { day: today, since: nowMs };
 		// The first-run preview may close during the save. Never queue an automatic retry behind it.
 		const firstPreview = this.host.firstPreviewOpen?.(today);
+		if (!written && !firstPreview && !awaitingPreview(this.host.progress, today)) addPending(this.host.progress, [today]);
 		await this.host.saveStore();
 		if (firstPreview || this.host.firstPreviewOpen?.(today) || awaitingPreview(this.host.progress, today)) return;
 		if (written || this.host.writtenInPreview?.(today, dueAt)) return;
