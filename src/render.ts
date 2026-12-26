@@ -272,19 +272,21 @@ export function renderBlock(draft: DayDraft, opts: RenderOptions): string {
 	return lines.join('\n');
 }
 
-interface SourceLines { messages: Map<string, number>; conversations: number; total: number; unclear: boolean }
+interface SourceLines { messages: Map<string, number>; index: Map<string, number>; unclear: boolean }
 
-/** What a section written by the plugin holds from one source: its message lines, and its conversations in the index. */
+/** What a section written by the plugin holds from one source: its message lines, and the message count of each conversation in the index. */
 function sourceLines(block: string, source: SourceReport['source']): SourceLines {
 	const label = SOURCE_LABEL[source];
-	const found: SourceLines = { messages: new Map(), conversations: 0, total: 0, unclear: false };
+	const found: SourceLines = { messages: new Map(), index: new Map(), unclear: false };
 	let current = '';
 	for (const line of block.split('\n')) {
 		const callout = /^> \[!abstract\|said-today (\w+)\]/.exec(line);
-		const index = /^> \d+\. .* · \*(.+?) · (\d+) messages?\*$/.exec(line);
+		const index = /^> \d+\. (\*\*\d\d:\d\d).*?\*\* (.*) · \*(.+?) · (\d+) messages?\*$/.exec(line);
 		if (callout) current = callout[1];
 		else if (index) {
-			if (index[1] === label) { found.conversations++; found.total += Number(index[2]); }
+			// Known by the time it began and its name: the end of its span moves on as you say more.
+			const key = `${index[1]} ${index[2]}`;
+			if (index[3] === label) found.index.set(key, (found.index.get(key) ?? 0) + Number(index[4]));
 		} else if (/^(?:> )?- \*\*\d\d:\d\d\*\* /.test(line)) {
 			const own = line.startsWith('>') ? current === source : line.replace(/^- \S+ (?:\(next day\) )?· /, '').startsWith(`${label} · `);
 			if (own) found.messages.set(line, (found.messages.get(line) ?? 0) + 1);
@@ -302,8 +304,8 @@ export function losesMessages(old: string, next: string, sources: SourceReport['
 	return sources.some(source => {
 		const was = sourceLines(old, source);
 		const now = sourceLines(next, source);
-		return was.unclear || now.conversations < was.conversations || now.total < was.total
-			|| Array.from(was.messages).some(([line, n]) => (now.messages.get(line) ?? 0) < n);
+		const fewer = (a: Map<string, number>, b: Map<string, number>) => Array.from(a).some(([key, n]) => (b.get(key) ?? 0) < n);
+		return was.unclear || fewer(was.index, now.index) || fewer(was.messages, now.messages);
 	});
 }
 

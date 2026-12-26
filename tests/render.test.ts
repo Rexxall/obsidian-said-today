@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, escapeBody, escapeTitle, fallbackTitle, extractBlock, fingerprint, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext, withoutRemoteImages } from '../src/render';
+import { END_MARK, RenderOptions, START_MARK, applyBlock, clipTitle, conversationTitle, losesMessages, escapeBody, escapeTitle, fallbackTitle, extractBlock, fingerprint, groupByConversation, indexLines, parseHeading, renderBlock, resolveQuotes, showContext, withoutRemoteImages } from '../src/render';
 import { ConversationSummary, DayDraft, Entry } from '../src/types';
 
 const entry = (over: Partial<Entry>): Entry => ({ source: 'claude', at: 0, day: '2026-03-10', time: '10:00', sessionId: 's', sessionTitle: 'Garden plan', text: 'x', shown: 'x', marks: [], context: '', contextShown: '', redactions: 0, hasImage: false, nextDay: false, ...over });
