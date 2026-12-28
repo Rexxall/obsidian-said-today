@@ -4,10 +4,10 @@
 	"description": "What you said to Claude Code, Codex and ChatGPT today, written into tonight's daily note. Local only, no API key.",
 	"main": "main.js",
 	"scripts": {
-		"dev": "node esbuild.config.mjs",
-		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"dev": "node tools/build.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node tools/build.mjs production",
 		"test": "node tests/run-tests.mjs",
-		"lint": "eslint --max-warnings 0 . && eslint --max-warnings 0 -c eslint.scorecard.config.mjs . && stylelint --max-warnings 0 styles.css"
+		"lint": "eslint --max-warnings 0 -c tools/eslint.config.mjs . && eslint --max-warnings 0 -c tools/eslint.scorecard.config.mjs . && stylelint --max-warnings 0 styles.css"
 	},
 	"keywords": [],
 	"author": "Rexxall",
@@ -27,5 +27,16 @@
 		"tslib": "2.4.0",
 		"typescript": "5.9.3",
 		"typescript-eslint": "8.72.1"
+	},
+	"stylelint": {
+		"rules": {
+			"declaration-no-important": true,
+			"property-disallowed-list": [
+				"all"
+			],
+			"selector-pseudo-class-disallowed-list": [
+				"has"
+			]
+		}
 	}
 }

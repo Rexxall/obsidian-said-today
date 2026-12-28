@@ -2,6 +2,8 @@
 
 Constraints for anyone changing this repository, coding agents included. The README's *Development* section has the commands and [docs/RELEASE.md](docs/RELEASE.md) the release checklist. This page lists what the code does not tell you on its own.
 
+Keep the repository root to what a visitor or a tool needs there: source in `src/`, tests in `tests/`, scripts and tool configuration in `tools/`, documents in `docs/`.
+
 ## A change is done when
 
 - `npm run lint`, `npm test` and `npm run build` all exit 0 with no warnings. CI runs them on Node 20, 22 and 24.
