@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1
+
+- Settings that cannot be read are never overwritten: the file is copied first, or left alone.
+- A password on the next line, or with Markdown marks inside, is now hidden too.
+- Conversations you left out stay out: by title also in very long logs, and in the nightly run after you dropped entries in a first preview. An export that does not say whose it is stays out once an account is known.
+- A folder that cannot be read is reported as not read, not as a day without messages. That day is completed once it can be read, and other sources stay up to date meanwhile.
+- Section markers quoted in your own words or shown in a code block are never taken for the section, so your text around them is safe.
+- Turning the nightly run off while it is reading stops it, and nothing is written.
+- Very long words and messages with many links no longer hold Obsidian up.
+
 ## 0.5.0
 
 - What you say after the nightly run, until your day ends at 04:00, is now added too. Opening Obsidian after midnight collects the day that is ending.
